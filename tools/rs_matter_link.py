@@ -84,6 +84,7 @@ def validate_wifi_manager_portal(nm_output, family):
     for handler in ('10handleWifiEb', '14handleWifiSaveEv'):
         if f'_ZN11WiFiManager{handler}' not in nm_output:
             raise ValueError('Missing WiFiManager Wi-Fi setup handler')
-    writer = 'esp_ota_write' if family == 'ESP32-C3' else '_ZN11UpdateClass3endEb'
+    # LTO can inline Update.end(); the flash-buffer writer is the relevant check.
+    writer = 'esp_ota_write' if family == 'ESP32-C3' else '_ZN11UpdateClass12_writeBufferEv'
     if not re.search(rf'\b[tT] {writer}(?:\$[^\s]+|\.[^\s]+)?$', nm_output, re.MULTILINE):
         raise ValueError('Missing regular firmware OTA writer')

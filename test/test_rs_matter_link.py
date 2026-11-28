@@ -73,8 +73,8 @@ class WiFiManagerPortalLinkTests(unittest.TestCase):
 
     def test_keeps_board_specific_ota_and_wifi_setup(self):
         validate_wifi_manager_portal(self.setup + '4203bede T esp_ota_write\n', 'ESP32-C3')
-        validate_wifi_manager_portal(self.setup + '400e14a4 t _ZN11UpdateClass3endEb$constprop$0\n', 'ESP32')
-        validate_wifi_manager_portal(self.setup + '420014a4 t _ZN11UpdateClass3endEb.constprop.0\n', 'ESP32-S3')
+        validate_wifi_manager_portal(self.setup + '400e0e54 t _ZN11UpdateClass12_writeBufferEv$constprop$0\n', 'ESP32')
+        validate_wifi_manager_portal(self.setup + '420014a4 t _ZN11UpdateClass12_writeBufferEv.constprop.0\n', 'ESP32-S3')
 
     def test_rejects_legacy_uploader_or_missing_setup_or_ota(self):
         ota = '4203bede T esp_ota_write\n'
