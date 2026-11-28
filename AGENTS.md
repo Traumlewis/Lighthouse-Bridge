@@ -53,7 +53,16 @@ change. Keep current facts. User instructions win.
   registration of its two firmware upload routes, which the bridge already
   blocks. Verify in the final ELF that the setup handlers and the chip's
   normal OTA writer are present and the WiFiManager upload handlers are
-  absent. Keep the protected Wi-Fi setup and dashboard OTA paths.
+  absent. Keep the protected Wi-Fi setup and dashboard OTA paths. All six
+  local packages passed layout, slot capacity, checksum and OTA checks.
+  Against 0.1.44, the app is 5,520 bytes smaller on all C3 profiles,
+  2,832 bytes smaller on classic ESP32 and 2,608–2,704 bytes smaller
+  on S3. Bootloader, partition table and boot-app0 match 0.1.44 on all
+  six local boards. Actions run 46150204353 published 0.1.45. All six
+  live manifests, chip and USB layouts, partition tables, OTA payloads,
+  checksums and source ZIPs passed. The live EN/DE board selection and
+  consent checks passed at 1040, 390 and 320 px. Physical validation of
+  0.1.45 is pending.
 - Preserve the complete partition table including both 1.875 MiB app slots,
   NVS and OTA addresses. USB flash parts are bootloader at 0x1000 on classic or
   0x0 on C3/S3, partition table at 0x8000, boot-app0 at 0xe000 and app at

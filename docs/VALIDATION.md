@@ -8,6 +8,28 @@ final ELF check requires the Wi-Fi setup handlers and the normal OTA
 writer and rejects WiFiManager upload handlers. Shipping packages retain
 the existing USB layout and both OTA app slots.
 
+All six local packages passed the ELF, partition, app slot, USB segment,
+OTA payload and checksum checks. The bootloader, partition table and
+boot-app0 match the 0.1.44 package byte for byte for every board.
+
+| Profile | 0.1.45 app bytes | Bytes saved from 0.1.44 |
+| --- | ---: | ---: |
+| Classic ESP32 | 1,961,696 | 2,832 |
+| WeAct C3 and C3 SuperMini | 1,945,040 | 5,520 |
+| XIAO C3 | 1,927,008 | 5,520 |
+| S3 SuperMini | 1,887,952 | 2,704 |
+| XIAO S3 | 1,868,592 | 2,608 |
+
+The native OTA and HTTP tests passed, including the 16-station status
+response. GitHub Actions run 46150204353 published commit 4211b0b,
+including successful host Rust tests in debug and release profiles.
+All six live manifests, chip and USB layouts, partition tables,
+checksums, OTA payloads and source ZIPs were verified. The published
+app sizes are 1,961,456 bytes for classic ESP32, 1,944,880 for WeAct C3
+and C3 SuperMini, 1,926,864 for XIAO C3, 1,887,728 for S3 SuperMini,
+and 1,868,368 for XIAO S3. Live EN/DE selection and consent passed at
+1040, 390 and 320 px. No device was updated in this release check.
+
 ### Local flash-size trial on 0.1.44
 
 Both variants used the unchanged 0.1.44 project sources. For the trial
