@@ -75,3 +75,15 @@ def validate_wifi_wrapper(nm_output):
     if len(matches) != 1:
         raise ValueError('Missing or duplicate linked Wi-Fi init wrapper')
     return f'{int(matches[0][0], 16):#010x}'
+
+
+def validate_wifi_manager_portal(nm_output, family):
+    """Check the final firmware rather than trusting the library selected by Arduino."""
+    if re.search(r'\b_ZN11WiFiManager(?:12handleUpdate|14handleUpdating|16handleUpdateDone)E', nm_output):
+        raise ValueError('WiFiManager setup firmware updater is still linked')
+    for handler in ('10handleWifiEb', '14handleWifiSaveEv'):
+        if f'_ZN11WiFiManager{handler}' not in nm_output:
+            raise ValueError('Missing WiFiManager Wi-Fi setup handler')
+    writer = 'esp_ota_write' if family == 'ESP32-C3' else '_ZN11UpdateClass3endEb'
+    if not re.search(rf'\b[tT] {writer}(?:\$[^\s]+|\.[^\s]+)?$', nm_output, re.MULTILINE):
+        raise ValueError('Missing regular firmware OTA writer')

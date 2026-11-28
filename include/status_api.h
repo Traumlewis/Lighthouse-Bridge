@@ -14,8 +14,10 @@ struct StatusDiscovery {
 };
 struct StatusStation {
   StationConfig config;
-  StationState state;
-  bool readQueued = false;
+  StationReading state;
+  bool readQueued;
+  // The allocation also owns the NUL-terminated error text after this record.
+  const char* error() const { return reinterpret_cast<const char*>(this + 1); }
 };
 struct StatusAllocator {
   void* (*allocate)(size_t) = std::malloc;
@@ -53,10 +55,11 @@ struct StatusSnapshot {
     now = uptime; foundCount = count;
     for (unsigned i = 0; i < kStations; ++i) {
       if (configs[i].id) {
-        stations[i] = make<StatusStation>();
-        if (!stations[i]) { clear(); return false; }
-        stations[i]->config = configs[i]; stations[i]->state = states[i];
-        stations[i]->readQueued = queued[i];
+        const size_t errorBytes = std::strlen(states[i].error) + 1;
+        void* storage = allocator.allocate(sizeof(StatusStation) + errorBytes);
+        if (!storage) { clear(); return false; }
+        stations[i] = new(storage) StatusStation{configs[i], states[i], queued[i]};
+        std::memcpy(static_cast<char*>(storage) + sizeof(StatusStation), states[i].error, errorBytes);
       }
       if (i < count) {
         found[i] = make<StatusDiscovery>();
@@ -67,10 +70,11 @@ struct StatusSnapshot {
     valid = true; return true;
   }
 };
-static_assert(sizeof(StatusStation) <= 256, "Bound each data-heap allocation");
+constexpr size_t kMaxStatusStationBytes = sizeof(StatusStation) + sizeof(StationState::error);
+static_assert(kMaxStatusStationBytes <= 256, "Bound each data-heap allocation");
 static_assert(sizeof(StatusDiscovery) <= 256, "Bound discovery allocation");
 static_assert(sizeof(StatusSnapshot) <= 512, "Keep snapshot metadata on stack");
-static_assert(sizeof(StatusSnapshot) + kStations * (sizeof(StatusStation) + sizeof(StatusDiscovery)) <= 6144,
+static_assert(sizeof(StatusSnapshot) + kStations * (kMaxStatusStationBytes + sizeof(StatusDiscovery)) <= 6144,
               "Bound the complete snapshot, including full station/discovery capacity");
 
 // The sink receives bounded blocks, never a whole response String. Keep the last
@@ -105,27 +109,36 @@ public:
   }
 };
 inline void writeStatusStation(JsonObject item, const StationConfig& config,
-                               const StationState& state, bool queued, uint32_t now, bool matter) {
+                               const StationReading& state, const char* error, bool queued, uint32_t now,
+                               bool matter, bool details = true) {
   item["id"] = config.id; item["name"] = config.name; item["mac"] = config.mac;
-  item["address_type"] = config.addressType; item["alexa_compat"] = config.alexaCompat;
+  item["alexa_compat"] = config.alexaCompat;
   item["off_state"] = targetName(config.offState);
   item["configured"] = config.mac[0] != '\0';
   if (state.hasRequest) item["requested"] = targetName(state.requested);
   else item["requested"] = nullptr;
   item["pending"] = state.pending; item["busy"] = state.busy;
+  item["reachable"] = freshMeasurement(state,now);
+  item["observed"] = observedName(state.observed); item["observed_raw"] = state.observed;
+  item["error"] = error;
+  if (!details) return;
+  item["address_type"] = config.addressType;
   item["reading"] = state.reading || queued; item["read_active"] = state.reading; item["read_queued"] = queued;
-  item["reachable"] = freshMeasurement(state,now); item["read_failures"] = state.readFailures;
+  item["read_failures"] = state.readFailures;
   item["ble_error"] = state.bleError; item["last_read_attempt_ms"] = state.lastReadAttemptMs;
   item["requested_ms"] = state.requestedMs; item["alexa_target_pending"] = !matter && hueTargetPending(state,now);
   item["command_sent"] = state.sent; item["command_confirmed"] = state.commandConfirmed;
   item["command_status"] = commandStatus(state,now); item["last_sent_ms"] = state.lastSentMs;
-  item["observed"] = observedName(state.observed); item["observed_raw"] = state.observed;
-  item["observed_ms"] = state.observedMs; item["error"] = state.error;
+  item["observed_ms"] = state.observedMs;
+}
+inline void writeStatusStation(JsonObject item, const StationConfig& config,
+                               const StationState& state, bool queued, uint32_t now, bool matter) {
+  writeStatusStation(item,config,state,state.error,queued,now,matter);
 }
 // This exact serializer is used by firmware and native tests. One snapshot owns
 // all string lifetimes and the measurement/uptime pair; no lock is held for IO.
 template<class Writer> bool streamStatus(const JsonDocument& header,
-    const StatusSnapshot& view, Writer& writer, bool matter) {
+    const StatusSnapshot& view, Writer& writer, bool matter, bool details = true) {
   if (!view.valid || header.overflowed()) return false;
   serializeJson(header,writer);
   if (!writer.dropLast('}')) return false;
@@ -136,7 +149,7 @@ template<class Writer> bool streamStatus(const JsonDocument& header,
   for (unsigned i = 0; i < kStations; ++i) {
     if (!view.stations[i]) continue;
     const auto& station = *view.stations[i];
-    item.clear(); writeStatusStation(item.to<JsonObject>(),station.config,station.state,station.readQueued,view.now,matter);
+    item.clear(); writeStatusStation(item.to<JsonObject>(),station.config,station.state,station.error(),station.readQueued,view.now,matter,details);
     if (item.overflowed()) return false;
     if (!first) writer.text(",");
     first = false;

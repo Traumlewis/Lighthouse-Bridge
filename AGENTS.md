@@ -49,6 +49,11 @@ change. Keep current facts. User instructions win.
 - Pin Arduino ESP32 3.3.12, NimBLE-Arduino 2.5.2, WiFiManager 2.0.17,
   ArduinoJson 6.21.5, Espressif Rust 1.97.0.0, espup 0.19.0 and rs-matter rev
   `43f61585a439f1a1e90924b696a6280850ef0145`. Keep Cargo resolution locked.
+- From 0.1.45 the builder stages WiFiManager 2.0.17 per build and omits
+  registration of its two firmware upload routes, which the bridge already
+  blocks. Verify in the final ELF that the setup handlers and the chip's
+  normal OTA writer are present and the WiFiManager upload handlers are
+  absent. Keep the protected Wi-Fi setup and dashboard OTA paths.
 - Preserve the complete partition table including both 1.875 MiB app slots,
   NVS and OTA addresses. USB flash parts are bootloader at 0x1000 on classic or
   0x0 on C3/S3, partition table at 0x8000, boot-app0 at 0xe000 and app at
@@ -188,14 +193,96 @@ change. Keep current facts. User instructions win.
   package, digest and complete ESP image. Classic ESP32 and S3 use the
   existing multipart and Arduino Update path.
   Keep personal-session authorization, upload token and cancellation.
-  All six local packages fit the existing slots. Physical OTA verification
-  is pending.
+  All six local packages fit the existing slots. The owner-authorized
+  C3 SuperMini OTA from 0.1.39 to 0.1.40 verified the raw upload path.
   Actions run 45424333648 published 0.1.39. All six live manifests, USB
   and OTA apps, partition layouts, checksums and source ZIPs passed.
   The owner-approved USB upgrade of the C3 SuperMini from 0.1.38 to 0.1.39
   verified all four flash writes. After a bootloader watchdog reset the
   bridge rejoined Wi-Fi with the same four reachable stations and Matter
   fabric. Five full dashboard reads and 20 conditional GETs passed.
+- Starting with 0.1.40 the dashboard calls `/api/status?discovery=0`
+  while station setup is closed. Skip discovery snapshot allocations on that
+  path and preserve the response shape and scan state. Keep the default full
+  status response for existing API callers and for the open setup panel.
+  Live status on the C3 SuperMini returned four discovery results in full
+  mode and none in compact mode, with the same scan timestamp and stations.
+  A passive 0.1.40 check measured a 7,020-byte foreground stack low-water
+  mark across six complete samples while reading all four stations.
+  A local C3 diagnostics build adds the BLE worker's stack low-water
+  mark and largest free internal DMA block during normal operation and
+  after a successful OTA write. The diagnostics build retained the
+  18,432-byte foreground stack, 8,192-byte BLE worker stack and Rust arena
+  while collecting commissioning, OTA and BLE job samples. The owner-approved USB install
+  of the diagnostics build retained all four stations, Matter pairing and
+  dashboard reachability. After USB reconnected, three samples covering
+  background reads, discovery and a full dashboard request showed
+  minimum foreground and BLE stack headroom of 10,360 and 4,808 bytes,
+  and a smallest sampled DMA block of 10,228 bytes. The owner-approved
+  diagnostic OTA reinstallation succeeded. Immediately before reboot the
+  foreground and BLE low-water marks were 6,936 and 4,808 bytes and the
+  largest free internal DMA block was 2,292 bytes. An Alexa attempt reached
+  PASE with 7,464 bytes of foreground stack headroom; the app reported
+  failure. The next owner-approved Alexa attempt completed in a fresh
+  window, and the owner confirmed all four stations appeared in Alexa.
+  The foreground stack margin was 5,228 bytes at completion and reached
+  4,716 bytes shortly afterward. BLE stayed at 4,756 bytes. The largest
+  free internal DMA block dipped to 2,036 bytes in the post-pairing samples.
+  The owner approved a 0.1.41 C3 trial at 7,168 bytes for the BLE worker
+  in Wi-Fi modes. Keep 8,192 bytes for Remote Mode and other chips, and
+  retain the foreground stack and Rust arena. Keep the numeric diagnostics.
+  The owner-approved USB installation verified all four parts and retained
+  the same reachable stations and Alexa pairing. Ordinary reads and a
+  discovery scan left at least 3,856 bytes free in the smaller BLE stack.
+  Two WLAN attempts from 0.1.40 disconnected before installation.
+  A same-version 0.1.41 binary WLAN reinstallation passed with the same
+  512-byte pacing as the previous failed retry. The 7,168-byte stack
+  boot reservation was logged, and all four stations and Matter pairing
+  survived. The end-of-OTA DMA sample was 9,204 bytes and BLE stack
+  watermark 3,728 bytes. Treat DMA samples as workload-dependent.
+  After that test, the owner observed the dashboard failing again. BLE
+  station reads continued while both the dashboard and public login
+  endpoint timed out and the largest DMA block stayed at 1,460 bytes.
+  The 0.1.42 C3 trial limits dynamic Wi-Fi RX buffers to six, honoring
+  the static RX count and RX block-ack window as floors. Keep TX,
+  aggregation, other chips and all existing stack reservations.
+  The owner-approved restart restored HTTP on 0.1.41. The subsequent
+  authorized OTA to 0.1.42 passed in one upload, retaining all four
+  reachable stations and Matter pairing. Five full dashboard requests
+  and 20 cache revalidations passed on the physical C3.
+  With 16 saved entries, 0.1.43 status snapshots allocate only the actual
+  NUL-terminated error text per station. Keep the status JSON fields,
+  coherent snapshot, discovery behavior and unlocked network writes.
+  With 16 empty error strings, C3 station record allocations total 1,872
+  bytes before allocator overhead. The 0.1.43 WLAN upload disconnected
+  after more than 1.3 MB; the owner-approved USB installation passed.
+  A repeated 16-entry status test still reproduced an HTTP timeout with
+  a 2,036-byte largest DMA block and continued BLE reads. The owner-approved
+  recovery restart allowed a complete single status reply with all 16
+  entries, four reachable assigned stations and a retained Matter fabric.
+  The 0.1.44 dashboard requests `details=0` outside Debug mode. Keep all
+  fields in the default status API. On C3, pace status response blocks and
+  use the existing DMA guard and socket deadlines.
+  The owner-approved removal of the twelve unassigned rows 5–16 on
+  0.1.43 was verified after reboot. IDs 1–4 retained their assignments,
+  were reachable, and the Matter pairing persisted.
+  The owner-approved 0.1.44 OTA succeeded in one upload. All four
+  assignments and Matter pairing persisted. Eight live compact
+  status replies with four stations used 1,586 bytes each; the full
+  status API returned 2,736 bytes with its diagnostic fields present.
+  All six local packages and browser tests passed. An owner-approved
+  physical 0.1.44 test saved four retained assignments and twelve
+  unassigned rows. Twelve compact and eight full status requests passed.
+  A live browser check and a two-tab trial passed with all 16 entries,
+  four reachable stations and the same Matter fabric. The smallest
+  sampled largest free DMA block was 2,548 bytes after the save.
+  Preserve the distinction between sixteen saved rows and sixteen real
+  BLE stations. Long-duration verification remains pending.
+  An isolated 0.1.44 flash trial removed WiFiManager's two shadowed
+  upload route registrations. App size fell by 2,832 bytes on classic
+  ESP32 and 5,504 bytes on C3 SuperMini, with setup and regular OTA
+  symbols retained. The installed dependency and production build
+  still use the original WiFiManager source.
 - Keep Wi-Fi modem sleep enabled with WIFI_PS_MIN_MODEM before BLE and after
   reconnect. Seed the Matter network store from saved Wi-Fi. Preserve IPv6
   policy, custom hostname, AP and DNS-SD behavior.

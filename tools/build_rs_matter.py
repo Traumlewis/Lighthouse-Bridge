@@ -7,13 +7,17 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 import zipfile
 from ota_package import package
 from firmware_assets import APP_LIMIT, ROOT, render_dashboard, validate_segments
 from rs_boards import BOARDS
-from rs_matter_link import validate_cache_safe_symbols, validate_diagnostics_symbols, validate_wifi_wrapper
+from rs_matter_link import (
+    validate_cache_safe_symbols, validate_diagnostics_symbols, validate_wifi_manager_portal,
+    validate_wifi_wrapper,
+)
 
-VERSION = '0.1.39'
+VERSION = '0.1.45'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -40,6 +44,22 @@ def source_fingerprint():
     for path in sorted(set(paths)):
         digest.update(str(path.relative_to(ROOT)).encode());digest.update(path.read_bytes())
     return digest.hexdigest()
+
+
+def stage_wifi_manager(source, destination):
+    """Keep the installed library intact and omit the bridge's shadowed routes."""
+    handlers = (
+        b'  server->on(WM_G(R_update), std::bind(&WiFiManager::handleUpdate, this));',
+        b'  server->on(WM_G(R_updatedone), HTTP_POST, std::bind(&WiFiManager::handleUpdateDone, this), std::bind(&WiFiManager::handleUpdating, this));',
+    )
+    contents = (source / 'WiFiManager.cpp').read_bytes()
+    if any(contents.count(handler) != 1 for handler in handlers):
+        raise ValueError('Unexpected WiFiManager 2.0.17 upload route definitions')
+    shutil.copytree(source, destination)
+    for handler in handlers:
+        contents = contents.replace(handler, b'', 1)
+    (destination / 'WiFiManager.cpp').write_bytes(contents)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -88,14 +108,18 @@ def main():
         # Resolve SDK archives first, then Rust inside the same rescan group.
         # Whole-archive before the group overrides cache-safe libc with weak
         # compiler_builtins and crashes during flash initialization.
-        subprocess.run([args.arduino_cli, 'compile', '--fqbn', fqbn, '--build-property',
+        compile_args = [args.arduino_cli, 'compile', '--fqbn', fqbn, '--build-property',
                         f'upload.maximum_size={APP_LIMIT}', '--build-property',
                         'compiler.cpp.extra_flags='+host_config+raw_config+'-DWM_NODEBUG -DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED -Oz -flto ' + ' '.join('-I' + str(path) for path in
                           [ROOT / 'include', ROOT / 'src', ROOT/'firmware', sketch]),
                         '--build-property', 'compiler.c.extra_flags='+host_config+'-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED -Oz',
                         '--build-property', 'compiler.c.elf.extra_flags=-Oz -flto -flto-partition=one -Wl,--wrap=esp_wifi_init',
                         '--build-property', 'compiler.libraries.ldflags=-Wl,--undefined=memcpy,--undefined=memmove,--undefined=memset,--undefined=memcmp,--undefined=strlen -lc '+str(rustlib),
-                        '--build-path', str(args.build_dir.resolve()), str(sketch)], check=True)
+                        '--build-path', str(args.build_dir.resolve())]
+        with TemporaryDirectory(prefix='.wifi-manager-', dir=sketch.parent) as workspace:
+            staged_wifi_manager = Path(workspace) / 'WiFiManager'
+            stage_wifi_manager(Path(libraries['WiFiManager']['install_dir']), staged_wifi_manager)
+            subprocess.run([*compile_args, '--library', str(staged_wifi_manager), str(sketch)], check=True)
     properties = subprocess.check_output([args.arduino_cli, 'compile', '--fqbn', fqbn,
                                           '--show-properties=expanded', str(sketch)], text=True)
     properties_by_name = dict(line.split('=', 1) for line in properties.splitlines() if '=' in line)
@@ -114,6 +138,7 @@ def main():
     cache_symbols = validate_cache_safe_symbols(nm_output, board['family'])
     diagnostic_symbols = validate_diagnostics_symbols(nm_output, board['family'])
     wifi_wrapper = validate_wifi_wrapper(nm_output)
+    validate_wifi_manager_portal(nm_output, board['family'])
     print('Verified cache-off libc definitions: ' + json.dumps(cache_symbols, sort_keys=True))
     if fingerprint!=hashlib.sha256((source_fingerprint()+args.board).encode()).hexdigest(): raise ValueError('Source changed during compilation; rebuild required')
     if not args.skip_compile: stamp.write_text(fingerprint+'\n')

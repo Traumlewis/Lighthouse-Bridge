@@ -32,6 +32,7 @@ template<size_t Chunk> void check() {
   }
   assert(snapshot.capture(sourceConfigs,sourceStates,sourceQueued,sourceFound,kStations,90000));
   sourceStates[0].observedMs = 99999; // Snapshot owns the earlier coherent measurement.
+  sourceStates[0].error[0] = 'Y';
   static_assert(sizeof(StatusSnapshot) <= 512,"small snapshot metadata");
   StaticJsonDocument<1024> header;
   header["version"] = "test"; header["uptime_ms"] = snapshot.now;
@@ -54,7 +55,18 @@ template<size_t Chunk> void check() {
     assert(item["read_active"] == false && item["reachable"] == true);
     assert(std::strcmp(item["name"],snapshot.stations[i]->config.name) == 0);
     assert(std::strlen(item["error"]) == 95);
+    assert(item["error"].as<const char*>()[0] == 'X');
     assert(std::strcmp(parsed["discovered"][i]["name"],snapshot.found[i]->name) == 0);
+  }
+  Sink compact; StatusWriter<Sink,Chunk> compactWriter(compact);
+  assert(streamStatus(header,snapshot,compactWriter,true,false));
+  assert(sink.used - compact.used > 3000);
+  assert(!deserializeJson(parsed,compact.data,compact.used));
+  assert(parsed["stations"].size() == 16 && parsed["discovered"].size() == 16);
+  for (const auto row : parsed["stations"].as<JsonArrayConst>()) {
+    assert(row.size() == 13 && row["configured"] == true && row["reachable"] == true);
+    assert(row["observed_raw"].is<int>() && row["error"].is<const char*>());
+    assert(!row.containsKey("read_failures") && !row.containsKey("command_status"));
   }
   // Exactly one closing brace is removed, including chunk-size boundaries and {}.
   StaticJsonDocument<32> empty;
@@ -66,12 +78,12 @@ template<size_t Chunk> void check() {
   assert(!streamStatus(header,snapshot,failedWriter,true));
   assert(failed.calls == 1); // Never continue writing after a failed block.
 }
-size_t liveBlocks = 0, allocationCalls = 0, failAfter = 1000;
+size_t liveBlocks = 0, allocationCalls = 0, allocatedBytes = 0, failAfter = 1000;
 void* smallAllocate(size_t bytes) {
   assert(bytes <= 256); // Reproduce a heap that cannot supply a 4512-byte block.
   if (allocationCalls++ >= failAfter) return nullptr;
   void* result = std::malloc(bytes);
-  if (result) ++liveBlocks;
+  if (result) { ++liveBlocks; allocatedBytes += bytes; }
   return result;
 }
 void smallRelease(void* ptr) {
@@ -90,6 +102,17 @@ void allocationChecks() {
     assert(allocationCalls == 1 && sparse.stations[15] && !sparse.stations[0]); }
   assert(liveBlocks == 0);
   for (unsigned i = 0; i < kStations; ++i) configs[i].id = i+1;
+  allocatedBytes = 0;
+  { StatusSnapshot compact(memory);
+    assert(compact.capture(configs,states,queued,found,0,100));
+    assert(allocatedBytes == kStations * (sizeof(StatusStation) + 1));
+    assert(!compact.stations[0]->error()[0]);
+    std::strcpy(states[2].error,"BLE_READ_FAILED");
+    allocatedBytes = 0;
+    assert(compact.capture(configs,states,queued,found,0,200));
+    assert(allocatedBytes == kStations * (sizeof(StatusStation) + 1) + std::strlen(states[2].error));
+    assert(!std::strcmp(compact.stations[2]->error(),states[2].error));
+  }
   for (size_t failure = 0; failure <= 32; ++failure) {
     allocationCalls = 0; failAfter = failure;
     { StatusSnapshot snapshot(memory);

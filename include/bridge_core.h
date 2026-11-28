@@ -84,7 +84,7 @@ struct StationConfig {
 inline Target offTarget(const StationConfig& config) {
   return config.offState;
 }
-struct StationState {
+struct StationReading {
   Target requested = Target::Sleep;
   bool hasRequest = false;
   bool pending = false;
@@ -101,17 +101,19 @@ struct StationState {
   uint32_t lastSentMs = 0;
   uint32_t observedMs = 0;
   int observed = -1;
+};
+struct StationState : StationReading {
   char error[96] = {};
 };
 inline bool measuredOn(const StationState& state) {
   return state.observed == 0x0b || state.observed == 0x01 ||
          state.observed == 0x08 || state.observed == 0x09;
 }
-inline bool freshMeasurement(const StationState& state, uint32_t now) {
+inline bool freshMeasurement(const StationReading& state, uint32_t now) {
   return state.reachable && state.observed >= 0 && now - state.observedMs < 60000;
 }
 constexpr uint32_t kHueTargetWindowMs = 30000;
-inline bool hueTargetPending(const StationState& state, uint32_t now) {
+inline bool hueTargetPending(const StationReading& state, uint32_t now) {
   // Owner-approved Alexa compatibility window. Never change measured data or
   // reachability; expiry/command completion immediately restores measured ON.
   return state.hasRequest && (state.pending || state.busy) &&
@@ -124,11 +126,11 @@ constexpr uint32_t kCommandConfirmationWindowMs = 30000;
 inline bool matchesTarget(Target target, int observed) {
   return observed == (target == Target::On ? 0x0b : static_cast<int>(target));
 }
-inline bool awaitingConfirmation(const StationState& state, uint32_t now) {
+inline bool awaitingConfirmation(const StationReading& state, uint32_t now) {
   return state.hasRequest && state.sent && !state.commandConfirmed &&
          !state.pending && !state.busy && now - state.lastSentMs < kCommandConfirmationWindowMs;
 }
-inline const char* commandStatus(const StationState& state, uint32_t now) {
+inline const char* commandStatus(const StationReading& state, uint32_t now) {
   if (!state.hasRequest) return "none";
   if (state.pending) return "queued";
   if (state.busy) return "sending";

@@ -88,7 +88,7 @@ function renderDebugMode(){if(!debugEnabled)closeStationInfo();else renderStatio
 $('version-toggle').addEventListener('click',()=>{
  if(!loggedIn||account?.password_required)return;
  const now=performance.now();versionClicks=versionClicks.filter(time=>now-time<=1200);versionClicks.push(now);
- if(versionClicks.length===3){debugEnabled=!debugEnabled;versionClicks=[];renderDebugMode();if(current)render(current);}
+ if(versionClicks.length===3){debugEnabled=!debugEnabled;versionClicks=[];renderDebugMode();if(current){render(current);if(debugEnabled)pollStatus();}}
 });
 function setLanguage(value,remember=false){
  language=value==='de'?'de':'en';document.documentElement.lang=language;$('language').value=language;
@@ -187,7 +187,21 @@ function render(data){if(data.version&&data.version!==pageFirmwareVersion){locat
  }
  if(data.scan_finished_ms&&!data.scanning)$('scan-hint').textContent=data.discovered.length+' '+t('found');
 }
-async function refresh(){if(!loggedIn||account?.password_required||polling||configSaving||otaBusy||networkChanging)return;polling=true;const revision=configRevision;try{const data=await api('/api/status');if(revision===configRevision&&!configSaving){statusNeedsReload=false;render(data);}}catch(e){if(e.status!==401&&revision===configRevision&&!configSaving){$('connection').textContent=t('offline');message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}}finally{polling=false;}}
+function statusPath(){
+ const query=new URLSearchParams();
+ if(!$('configuration').open)query.set('discovery','0');
+ if(!debugEnabled)query.set('details','0');
+ const suffix=query.toString();
+ return '/api/status'+(suffix?'?'+suffix:'');
+}
+async function refresh(){
+ if(!loggedIn||account?.password_required||polling||configSaving||otaBusy||networkChanging)return;
+ polling=true;const revision=configRevision,path=statusPath();
+ try{const data=await api(path);if(revision===configRevision&&!configSaving){statusNeedsReload=false;render(data);}}
+ catch(e){if(e.status!==401&&revision===configRevision&&!configSaving){$('connection').textContent=t('offline');message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}}
+ finally{polling=false;if(path!==statusPath()&&($('configuration').open||debugEnabled))pollStatus();}
+}
+$('configuration').addEventListener('toggle',()=>{if($('configuration').open)pollStatus();});
 async function loadAccount(){
  try{account=await api('/api/account');loggedIn=true;loginOptionsEpoch++;$('login-panel').hidden=true;$('logout').hidden=false;
  $('password-panel').hidden=!account.password_required;$('dashboard').hidden=account.password_required;$('cancel-password').hidden=account.password_required;
@@ -213,7 +227,7 @@ $('config-form').addEventListener('submit',async event=>{
  configSaving=true;statusNeedsReload=true;configRevision++;let saved=false;if(current)render(current);
  try{const result=await api('/api/config',{stations});saved=true;if(result.stations)initForm(result.stations);else formInitialized=false;
   if(result.restarting){clearInterval(pollTimer);if(current){current.maintenance=true;render(current);}message(()=>t('matterSaved'));waitForBridgeRestart(()=>message(()=>t('restartReconnectFailed'),true),()=>{showLogin();pollTimer=setInterval(pollStatus,2500);});return;}
-  const data=await api('/api/status');statusNeedsReload=false;render(data);message(()=>t(current?.alexa_protocol==='matter'?'matterSaved':'saved'));
+  const data=await api(statusPath());statusNeedsReload=false;render(data);message(()=>t(current?.alexa_protocol==='matter'?'matterSaved':'saved'));
  }catch(e){if(!saved&&e.status)statusNeedsReload=false;message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}
  finally{configSaving=false;if(current)render(current);}
 });

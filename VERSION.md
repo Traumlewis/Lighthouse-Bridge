@@ -1,5 +1,31 @@
 # Version history
 
+## Smaller firmware images — LH-Bridge 0.1.45
+
+- Exclude the disabled WiFiManager setup uploader from the firmware.
+
+## Smaller dashboard status responses — LH-Bridge 0.1.44
+
+- Request station diagnostics only in Debug mode.
+- Pace C3 station status responses the same way as dashboard downloads.
+
+## Smaller station status snapshots — LH-Bridge 0.1.43
+
+- Copy only the error text present in each station's status record.
+
+## C3 Wi-Fi receive memory trial — LH-Bridge 0.1.42
+
+- Limit dynamic Wi-Fi receive buffers on C3 to six when the driver settings allow it.
+
+## C3 BLE stack headroom test — LH-Bridge 0.1.41
+
+- Reserve 7 KiB for the C3 BLE worker when Wi-Fi is active.
+- Record BLE and foreground stack margins and the largest DMA heap block.
+
+## Lighter dashboard polling — LH-Bridge 0.1.40
+
+- Load Bluetooth discovery results only while station setup is open.
+
 ## Lower-memory C3 firmware upload — LH-Bridge 0.1.39
 
 - Stream dashboard updates as raw binary through a 768-byte receive buffer.

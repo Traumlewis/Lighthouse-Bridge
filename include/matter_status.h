@@ -2,10 +2,12 @@
 // Included after production state/auth and the Matter adapter are defined.
 void matterStatusRoute() {
   if (!authenticated()) return;
+  const bool includeDiscovery = server.arg("discovery") != "0";
+  const bool details = server.arg("details") != "0";
   StatusSnapshot view;
   {
     Lock lock;
-    view.capture(configs,states,refreshRequested,found,foundCount,millis());
+    view.capture(configs,states,refreshRequested,found,includeDiscovery ? foundCount : 0,millis());
     view.scanFinishedMs = scanFinishedMs;
     view.scanning = scanning || scanPending; view.foundTruncated = foundTruncated;
     view.maintenance = blePaused || portalRequested || otaPrepared;
@@ -33,10 +35,15 @@ void matterStatusRoute() {
   header["scan_finished_ms"] = view.scanFinishedMs; header["scan_truncated"] = view.foundTruncated;
   if (header.overflowed()) { fail(503,"OUT_OF_MEMORY"); return; }
   CountSink count; JsonStreamWriter counter(count);
-  if (!streamStatus(header,view,counter,true)) { view.clear(); fail(503,"OUT_OF_MEMORY"); return; }
+  if (!streamStatus(header,view,counter,true,details)) { view.clear(); fail(503,"OUT_OF_MEMORY"); return; }
   server.sendHeader("Cache-Control","no-store");
   server.setContentLength(count.size);
   server.send(200,"application/json; charset=utf-8","");
-  JsonHttpSink sink; JsonStreamWriter writer(sink);
-  if (!streamStatus(header,view,writer,true)) server.client().stop();
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  JsonHttpSink sink(true);
+#else
+  JsonHttpSink sink;
+#endif
+  JsonStreamWriter writer(sink);
+  if (!streamStatus(header,view,writer,true,details)) server.client().stop();
 }

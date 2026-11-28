@@ -17,6 +17,14 @@ constexpr uint32_t kCommissioningQuietMs = 60000;
 uint32_t commissioningQuietStarted = 0, commissioningLastSample = 0;
 bool commissioningWindowSampled = false;
 
+void logC3MemoryHeadroom(const char* phase) {
+  const uint32_t worker = bleStackFreeMin.load(std::memory_order_relaxed);
+  Serial.printf("C3 memory: phase=%s foreground_stack_free_min=%u ble_stack_sampled=%s ble_stack_free_min=%u dma_largest=%u\n",
+    phase, static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
+    worker == UINT32_MAX ? "false" : "true", worker == UINT32_MAX ? 0U : static_cast<unsigned>(worker),
+    static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
+}
+
 void commissioningHeapSample(const char* phase) {
   Serial.printf("Matter pairing heap: phase=%s free=%u largest=%u dma_largest=%u min=%u stack_watermark=%u failures=%u\n",
     phase, matterDataFree(), matterDataLargest(),
@@ -246,6 +254,9 @@ void matterBridgeLoop() {
       matterDataFree(),matterDataLargest(),heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
       static_cast<unsigned>(lh_rs_arena_used()),static_cast<unsigned>(lh_rs_arena_bytes()),
       static_cast<unsigned>(lh_rs_allocation_failures()));
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    logC3MemoryHeadroom("runtime");
+#endif
     lh_rs_emit_network_diagnostics();
   }
   if(matterWindowPending){

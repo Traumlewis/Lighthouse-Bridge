@@ -8,10 +8,10 @@ constexpr int kDynamicTxBuffers=4;
 constexpr int kDynamicRxBuffers=8;
 // Apply after Arduino's defaults, using only the public SDK config. Preserve
 // static buffers, aggregation, storage, callbacks and all unrelated fields.
-template<class Config> Config boundedWifiConfig(const Config& original) {
+template<class Config> Config boundedWifiConfig(const Config& original, int rxLimit=kDynamicRxBuffers) {
   Config cfg=original;
-  const int rxMinimum=std::max(kDynamicRxBuffers,std::max(cfg.static_rx_buf_num,cfg.rx_ba_win));
-  if (!cfg.dynamic_rx_buf_num || cfg.dynamic_rx_buf_num>rxMinimum) cfg.dynamic_rx_buf_num=rxMinimum;
+  const int boundedRx=std::max(rxLimit,std::max(cfg.static_rx_buf_num,cfg.rx_ba_win));
+  if (!cfg.dynamic_rx_buf_num || cfg.dynamic_rx_buf_num>boundedRx) cfg.dynamic_rx_buf_num=boundedRx;
   if (cfg.tx_buf_type==1 && cfg.dynamic_tx_buf_num>kDynamicTxBuffers) cfg.dynamic_tx_buf_num=kDynamicTxBuffers;
   return cfg;
 }

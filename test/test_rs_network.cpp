@@ -14,6 +14,16 @@ int main() {
   assert(bounded.dynamic_rx_buf_num==8 && bounded.dynamic_tx_buf_num==4);
   Config expected=original;expected.dynamic_rx_buf_num=8;expected.dynamic_tx_buf_num=4;
   assert(!std::memcmp(&bounded,&expected,sizeof(expected)));
+  expected.dynamic_rx_buf_num=6;
+  bounded=rsNetwork::boundedWifiConfig(original,6);
+  assert(!std::memcmp(&bounded,&expected,sizeof(expected)));
+  original.rx_ba_win=7;
+  assert(rsNetwork::boundedWifiConfig(original,6).dynamic_rx_buf_num==7);
+  original.rx_ba_win=6;original.static_rx_buf_num=9;
+  assert(rsNetwork::boundedWifiConfig(original,6).dynamic_rx_buf_num==9);
+  original.static_rx_buf_num=4;
+  original.dynamic_rx_buf_num=5;
+  assert(rsNetwork::boundedWifiConfig(original,6).dynamic_rx_buf_num==5);
   original.dynamic_rx_buf_num=0;original.static_rx_buf_num=16;original.rx_ba_win=12;
   bounded=rsNetwork::boundedWifiConfig(original);assert(bounded.dynamic_rx_buf_num==16);
   original.static_rx_buf_num=2;original.rx_ba_win=2;

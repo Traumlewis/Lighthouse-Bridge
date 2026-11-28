@@ -124,6 +124,7 @@ bool bleActive = false;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
 bool dashboardTransfer = false; // Guarded by Lock, like worker scheduling.
 bool commissioningQuiet = false; // Guarded by Lock in both tasks.
+std::atomic<uint32_t> bleStackFreeMin{UINT32_MAX}; // Published by the worker after its first job.
 #endif
 bool portalRequested = false;
 bool alexaReady = false;
@@ -144,8 +145,12 @@ struct Lock {
 uint32_t matterDataFree() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
 uint32_t matterDataLargest() { return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
 struct JsonHttpSink {
+  bool paced;
+  explicit JsonHttpSink(bool pace = false) : paced(pace) {}
   size_t write(const uint8_t* data, size_t size) {
-    return server.writeBytes(data,size);
+    const size_t sent = server.writeBytes(data,size,paced);
+    if (paced && sent == size) delay(12);
+    return sent;
   }
 };
 void restartBridge() {
@@ -523,6 +528,11 @@ void bleWorker(void*) {
       }
       cursor = (selected + 1) % kStations;
     }
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    if (selected >= 0 || doScan) {
+      bleStackFreeMin.store(uxTaskGetStackHighWaterMark(nullptr), std::memory_order_relaxed);
+    }
+#endif
     bool stopRemoteWorker;
     {
       Lock lock;
@@ -747,6 +757,9 @@ void configureMaintenanceRoutes() {
     if (otaCandidateReady && otaStream.started) {
       if (!sameOtaOwner()) { cancelOta("LOGIN_REQUIRED"); fail(403, "LOGIN_REQUIRED"); return; }
       if (!otaIo.flash.commit()) { cancelOta("OTA_WRITE_FAILED"); fail(400, "OTA_WRITE_FAILED"); return; }
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+      logC3MemoryHeadroom("ota");
+#endif
       otaStream.committed(); otaCandidateReady = false; otaSucceeded = true; otaToken = otaOwner = "";
       StaticJsonDocument<96> doc; doc["installed"] = true; doc["restarting"] = true;
       sendJson(200, doc); restartAt = millis(); restartPending = true;
@@ -1155,9 +1168,14 @@ void startServices() {
     bool validConfig, coexReady;
     bool reserveWorker() {
       if (!coexReady) { bleStartupError = "WIFI_SLEEP_FAILED"; return false; }
-      const bool ok = xTaskCreatePinnedToCore(bleWorker,"lighthouse-ble",8192,nullptr,1,nullptr,0) == pdPASS;
-      Serial.printf("BLE worker reservation: ok=%s, stack_bytes=8192, free=%u, largest=%u\n",
-        ok ? "true" : "false",ESP.getFreeHeap(),ESP.getMaxAllocHeap());
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+      constexpr unsigned stackBytes = 7 * 1024;
+#else
+      constexpr unsigned stackBytes = 8 * 1024;
+#endif
+      const bool ok = xTaskCreatePinnedToCore(bleWorker,"lighthouse-ble",stackBytes,nullptr,1,nullptr,0) == pdPASS;
+      Serial.printf("BLE worker reservation: ok=%s, stack_bytes=%u, free=%u, largest=%u\n",
+        ok ? "true" : "false",stackBytes,ESP.getFreeHeap(),ESP.getMaxAllocHeap());
       return ok;
     }
     void startWeb() { configureRoutes(); server.begin(); matterServicesReady = true; }

@@ -1,5 +1,226 @@
 # Firmware validation
 
+## LH-Bridge 0.1.45: smaller firmware images
+
+The release builder stages the pinned WiFiManager library and omits the
+two upload registrations already blocked by the bridge during setup. The
+final ELF check requires the Wi-Fi setup handlers and the normal OTA
+writer and rejects WiFiManager upload handlers. Shipping packages retain
+the existing USB layout and both OTA app slots.
+
+### Local flash-size trial on 0.1.44
+
+Both variants used the unchanged 0.1.44 project sources. For the trial
+only, a separate copy of WiFiManager 2.0.17 omitted registration of its
+two built-in upload routes, which the bridge already denies. Application
+size fell from 1,964,528 to 1,961,696 bytes on classic ESP32 and from
+1,950,560 to 1,945,056 bytes on C3 SuperMini. The final ELFs retained
+Wi-Fi setup handlers and the regular OTA writer for each target, and
+contained none of the three WiFiManager upload handlers. The C3 also
+lost Arduino Update's flash-buffer writer. The USB bootloader, partition
+table and boot-app0 bytes matched within each pair. Native OTA/HTTP
+checks and simulated portal and dashboard OTA flows passed. The trial
+did not alter the production build, public release or device.
+
+## LH-Bridge 0.1.44: smaller normal dashboard status responses
+
+The owner reported losing the dashboard after trying to remove entries
+5 through 16. Live 0.1.43 served the complete HTML twice, then an
+authenticated status reply timed out while BLE reads continued. The
+largest free internal DMA block measured 1,652 bytes. An owner-approved
+USB restart restored HTTP. An authenticated check still found all 16
+saved entries, including the four assigned and reachable stations.
+With the owner's approval, the four assigned rows were verified as
+IDs 1–4 and rows 5–16 were verified to have empty Bluetooth addresses.
+The API accepted saving the four original rows. A later authenticated
+check verified a new uptime, four reachable stations with their
+original fields and the retained Matter pairing on 0.1.43.
+
+The new dashboard requests `details=0` outside Debug mode. With 16
+synthetic entries, the compact response saves over 3,000 wire bytes and
+retains control state, names, assignments and error text. Debug mode and
+existing API callers get all fields. C3 responses are paced between
+status blocks with the existing DMA guard. All six release packages fit
+their existing slots, and native tests verify the compact and full
+status shapes. A later read-only check of the owner's 0.1.43 C3 found
+about 91 hours of uptime, four saved and reachable stations, and an
+active Matter pairing. The owner-authorized OTA to 0.1.44 succeeded in
+one upload. The USB log showed the new firmware, the existing Wi-Fi
+buffer limits, and a complete dashboard transfer. The same four
+stations and Matter pairing were retained. Eight live compact status
+replies were 1,586 bytes each; the full reply was 2,736 bytes and included
+diagnostics.
+
+On November 28, the owner approved adding unassigned entries 5–16
+for a physical comparison. The configuration reply completed and the
+intended software reboot preserved the original four assignments and
+the Matter fabric. Twelve sequential compact requests and eight
+sequential full requests passed with 16 saved rows. Steady response
+sizes were about 4,190 and 8,702 bytes. A live browser rendered all 16
+cards in normal, setup and Debug views and after a reload. A 35-second
+two-tab test delivered 14 normal and 15 Debug status replies, with the
+public login API still returning HTTP 200. The smallest sampled largest
+free internal DMA block was 2,548 bytes after the reboot. Allocations
+still occasionally failed, but this trial did not reproduce the earlier
+HTTP loss. Entries 5–16 remain unassigned. Sixteen physical BLE devices
+and extended uptime are unverified.
+
+## LH-Bridge 0.1.43: smaller station status snapshots
+
+The owner reported that the dashboard fails with 16 saved entries.
+The C3 initially timed out and its USB port was unavailable. One
+authenticated 0.1.42 request later returned all 16 entries, including
+four assigned and reachable stations, in 8,711 bytes.
+The status snapshot now copies only the actual station error text in
+the same allocation as its station record. The C3 compiler reports a
+116-byte fixed record. With 16 entries and empty error strings, the
+station allocations total 1,872 bytes instead of 3,392, excluding
+allocator and transport overhead. Full error text and the status API
+fields are preserved. Native tests cover 16 entries, error ownership,
+allocation failure cleanup and repeat serialization.
+
+The owner-approved WLAN upload from 0.1.42 aborted after more than 1.3 MB.
+The approved USB fallback verified all four parts and booted 0.1.43.
+A repeated 16-entry status test timed out reading a response body; the
+public login endpoint then also timed out. The largest free DMA block
+was 2,036 bytes while BLE reads continued and the BLE stack still had
+3,784 bytes of headroom. The approved recovery restart restored HTTP.
+A single authenticated status reply then returned 8,700 bytes with all
+16 entries, the four assigned stations reachable and Matter paired.
+
+## LH-Bridge 0.1.42: C3 receive buffer trial
+
+After the successful 0.1.41 OTA test, the owner reported another dashboard
+failure. The root and public login API timed out while BLE reads continued.
+The largest free DMA block measured 1,460 bytes, and allocations of
+2,312 bytes repeatedly failed. This evidence shows persistent heap pressure
+but does not identify the individual allocation caller.
+
+The C3 trial reduces the dynamic Wi-Fi RX limit from eight to six, respecting
+the static RX and block-ack window floors. TX limits, aggregation, stack
+sizes and other board targets retain the prior configuration. This is
+intended to limit receive-side peak memory.
+
+The owner-approved restart restored the 0.1.41 dashboard. The subsequent
+authorized OTA to 0.1.42 passed in one upload with all four reachable
+stations and the Matter pairing retained. Five full dashboard responses
+and 20 conditional GETs completed on the physical C3. Seven login probes
+over 90 seconds and another full dashboard response also passed. The USB
+serial port was unavailable after the update, so post-update DMA
+measurements remain pending.
+
+### C3 capacity check with 16 station entries
+
+The C3 compiler reports 212 bytes per temporary station status record
+and 72 bytes per discovery record. With discovery excluded, a status
+snapshot holds 848 bytes of station records for four entries and
+3,392 bytes for 16, before allocator and network overhead. The worker
+handles one station at a time, and its scan array is fixed at 16 slots.
+Native status serialization and model startup passed with 16 entries.
+The bridge was unreachable for a physical 16-entry measurement.
+
+## LH-Bridge 0.1.41: C3 BLE stack trial
+
+The C3 BLE task in Wi-Fi modes reserves 7,168 bytes, down from 8,192.
+Remote Mode and other chips retain 8,192 bytes. The foreground task
+and Rust arena retain their previous sizes. The diagnostics report both
+stack low-water marks and the largest free DMA block.
+
+All six local packages fit the existing slots. The owner-approved OTA
+test from 0.1.40 required a separate USB restart for HTTP recovery.
+Both binary uploads then lost the WLAN connection, including a paced
+retry that sent more than 1 MiB. The device still reported 0.1.40 with
+all four stations reachable and its Matter pairing active.
+
+The owner-approved USB fallback verified all four flash parts and booted
+0.1.41. The bridge rejoined the home Wi-Fi with the same four reachable
+stations and the existing Matter pairing. Normal reads, a discovery scan
+and a complete dashboard response passed. The BLE stack watermark was
+3,856 bytes during this short test. Reducing the reservation frees 1,024
+bytes of internal RAM when this worker is allocated. DMA block size
+continues to vary by workload.
+
+A follow-up passive sample after about three minutes of uptime still
+showed all four station reads and a reachable dashboard. The foreground
+and BLE stack low-water marks were 6,936 and 3,728 bytes. Sampled largest
+DMA blocks ranged from 9,716 to 12,276 bytes, while the allocation-failure
+counter increased from 6 to 325 during the observation. This run did not
+repeat the firmware upload or pairing.
+
+The owner-authorized 0.1.41 to 0.1.41 OTA comparison passed in a single
+attempt with the same 512-byte/16 ms sender pacing used for the failed
+0.1.40 retry. A new uptime and session verified the reboot, the boot
+log confirmed the 7,168-byte BLE stack reservation, and the same four
+stations and Matter fabric were present afterward. Immediately before
+restart, the foreground and BLE watermarks were 6,936 and 3,728 bytes
+and the largest internal DMA block was 9,204 bytes. The older successful
+diagnostic 0.1.40 reinstall sampled 2,292 bytes at that point under
+different runtime conditions. These are point samples.
+
+## LH-Bridge 0.1.40: on-demand Bluetooth discovery results
+
+The closed station setup panel requests `/api/status?discovery=0` so normal
+status polls skip copying and serializing the stored discovery results.
+The response still contains current station measurements, scan state and an
+empty discovery array. The open panel and existing callers use the full
+status response. Opening the panel reads saved results without starting a scan.
+
+All six local packages fit the existing flash slots. On the owner's C3
+SuperMini, sustained heap pressure made 0.1.39 unreachable over HTTP while
+BLE reads continued. An explicitly approved USB restart restored HTTP.
+The owner-authorized raw OTA upload from 0.1.39 to 0.1.40 succeeded in one
+attempt. The bridge booted 0.1.40 and reported the retained Matter fabric
+and the same four reachable stations.
+
+After a read-only BLE scan, live status measured 3,049 bytes with four
+discovery rows and 2,738 bytes with discovery disabled. Both responses
+reported the same scan timestamp and station IDs. The mobile browser test
+also checks that opening setup requests saved results without starting a scan.
+
+### C3 stack headroom measurement
+
+Six complete passive USB samples on the running 0.1.40 C3 SuperMini
+reported a 7,020-byte foreground task watermark and a largest free
+internal data block of 7,924 to 8,180 bytes. The allocation failure
+counter increased from 179 to 248. All four stations were read, and
+the Matter window was closed. The current firmware does not report the
+BLE worker watermark or DMA block during ordinary operation.
+
+The isolated C3 diagnostics build adds that data every 15 seconds while
+Matter is ready and before reboot after a successful OTA write. It
+measures the BLE worker after completed jobs while keeping the same
+task stacks, Rust arena and partition layout. The owner-approved USB
+installation verified all four writes. A follow-up confirmed the same
+four reachable stations, retained Matter pairing and HTTP dashboard
+access. After the USB port reappeared, three complete samples covered
+background station reads, a read-only Bluetooth scan and a full
+24,076-byte dashboard transfer. The minimum foreground and BLE stack
+headroom were 10,360 and 4,808 bytes. The largest free DMA blocks measured
+10,228 to 14,324 bytes at the sample times. The allocation-failure count
+increased from zero to two. The Matter window was closed throughout.
+The owner-approved OTA reinstallation of the diagnostic build succeeded in
+one binary upload. A new uptime and session verified the reboot, and all
+four stations were reachable. At the end of flash validation, immediately
+before restart, the foreground and BLE task low-water marks were 6,936
+and 4,808 bytes. The largest free internal DMA block sampled at that point
+was 2,292 bytes.
+
+After the owner removed the previous Alexa pairing, a fresh commissioning
+attempt reached PASE and armed the fail-safe. The foreground watermark was
+7,464 bytes, the BLE watermark was 4,804 bytes, and the smallest sampled
+DMA block during the still-open window was 2,036 bytes. The app reported
+failure with zero retained fabrics at the end of the attempt. Those stack
+watermarks cover the failed attempt only.
+
+The next attempt completed PASE and CASE, committed one fabric, closed
+the window and disarmed the fail-safe. The owner confirmed all four
+stations appeared in Alexa. The foreground stack had 5,228 bytes free
+at commissioning completion and reached a 4,716-byte low-water mark
+shortly afterward. The BLE worker low-water mark was 4,756 bytes.
+The largest free internal DMA block sampled shortly after pairing was
+2,036 bytes and later recovered to 9,204 bytes. Stack reservations
+were unchanged throughout these measurements.
+
 ## LH-Bridge 0.1.39: lower-memory OTA upload
 
 The C3 dashboard sends the existing OTA package directly as a binary body.
@@ -32,7 +253,8 @@ Five consecutive full dashboard responses each delivered all 24,000
 bytes. Their largest free internal blocks at completion were 8,180 to
 8,692 bytes. Twenty further conditional GETs returned HTTP 304 without
 a body. The serial allocation-failure counter stayed at four across this
-short test. A real OTA upload using the new receiver remains untested.
+short test. The new receiver was subsequently verified on the live OTA
+from 0.1.39 to 0.1.40.
 
 ## LH-Bridge 0.1.38: dashboard reloads
 

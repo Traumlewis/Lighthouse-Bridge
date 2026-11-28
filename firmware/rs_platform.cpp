@@ -26,7 +26,11 @@ extern "C" uint32_t lh_rs_allocation_failures() { return rsDiagnostics::failures
 extern "C" esp_err_t __real_esp_wifi_init(const wifi_init_config_t*);
 extern "C" esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t* input) {
   if (!input) return __real_esp_wifi_init(input);
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  const wifi_init_config_t cfg=rsNetwork::boundedWifiConfig(*input,6);
+#else
   const wifi_init_config_t cfg=rsNetwork::boundedWifiConfig(*input);
+#endif
   esp_rom_printf("rs-matter Wi-Fi buffers: static_rx=%d dynamic_rx=%d dynamic_tx=%d rx_ba_win=%d\n",
     cfg.static_rx_buf_num,cfg.dynamic_rx_buf_num,cfg.dynamic_tx_buf_num,cfg.rx_ba_win);
   return __real_esp_wifi_init(&cfg);
