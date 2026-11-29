@@ -29,6 +29,11 @@ boot. The smallest sampled largest free DMA block was 3,316 bytes.
 No unexpected restart appeared in the captured log. The test did not
 attempt configuration saves or verify long-run stability.
 
+GitHub Actions run 46266687533 published commit eab399e. All six live
+board manifests, chips, partition tables, USB parts, OTA payloads,
+checksums and source ZIPs passed. The public WebFlasher passed English
+and German board selection and consent checks at 1040, 390 and 320 px.
+
 ### Dashboard inactivity on the physical C3
 
 With 16 configured addresses on 0.1.46, the live dashboard received all

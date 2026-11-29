@@ -154,8 +154,11 @@ change. Keep current facts. User instructions win.
   successful read gaps were 31.4–32.3 s and the largest observed gap was
   36.3 s, versus 88–90 s on the 0.1.45 trial. All twelve test addresses
   completed both expected timeout attempts, with later retries delayed
-  by priority reads. The dashboard GET passed. Publication and long-run
-  validation remain pending.
+  by priority reads. The dashboard GET passed. Actions run 46266687533
+  published 0.1.46 from eab399e. All six live manifests, chip headers,
+  partition tables, USB parts, OTA packages, checksums and source ZIPs
+  passed verification. Live EN/DE board selection and consent passed at
+  1040, 390 and 320 px. Long-run validation remains pending.
 - A live 0.1.46 dashboard check with 16 configured addresses returned 72
   successful status replies during three minutes without user interaction.
   A separate 75-second Chromium script pause issued no status requests and
