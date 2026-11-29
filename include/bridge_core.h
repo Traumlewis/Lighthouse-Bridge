@@ -109,8 +109,9 @@ inline bool measuredOn(const StationState& state) {
   return state.observed == 0x0b || state.observed == 0x01 ||
          state.observed == 0x08 || state.observed == 0x09;
 }
+constexpr uint32_t kMeasurementLifetimeMs = 60000;
 inline bool freshMeasurement(const StationReading& state, uint32_t now) {
-  return state.reachable && state.observed >= 0 && now - state.observedMs < 60000;
+  return state.reachable && state.observed >= 0 && now - state.observedMs < kMeasurementLifetimeMs;
 }
 constexpr uint32_t kHueTargetWindowMs = 30000;
 inline bool hueTargetPending(const StationReading& state, uint32_t now) {
@@ -143,6 +144,41 @@ inline uint32_t readInterval(const StationState& state, uint32_t now) {
   if (state.readFailures == 1) return 5000; // Quickly verify a transient failure.
   if (!state.reachable) return 30000;
   return state.observed == 1 || state.observed == 8 || state.observed == 9 ? 2000 : 15000;
+}
+
+struct StationReadRetry {
+  uint32_t generation = 0;
+  uint32_t dueMs = 0;
+  bool pending = false;
+  bool recoverAddress = false;
+
+  bool matches(const StationState& state) const { return pending && generation == state.generation; }
+  bool due(uint32_t now) const { return now - dueMs < 0x80000000U; }
+};
+
+inline int selectStationRead(const StationConfig* configs, const StationState* states,
+                             const bool* refresh, const StationReadRetry* retries,
+                             unsigned cursor, uint32_t now, bool confirmationOnly) {
+  int next = -1;
+  uint32_t oldest = 0;
+  for (unsigned offset = 0; offset < kStations; ++offset) {
+    const unsigned i = (cursor + offset) % kStations;
+    const auto& state = states[i];
+    const auto& retry = retries[i];
+    const bool confirming = awaitingConfirmation(state, now);
+    if (!configs[i].mac[0] || (confirmationOnly && !confirming)) continue;
+    if (retry.matches(state)) {
+      if (!retry.due(now)) continue;
+    } else if (!refresh[i] && state.lastReadAttemptMs &&
+               now - state.lastReadAttemptMs < readInterval(state, now)) continue;
+    if (confirming) return i;
+    const uint32_t age = now - state.observedMs;
+    // Reserve half the freshness window for radio delays and other stations.
+    if (state.reachable && state.observed >= 0 && age >= kMeasurementLifetimeMs / 2) {
+      if (age > oldest) { next = i; oldest = age; }
+    } else if (next < 0) next = i;
+  }
+  return next;
 }
 inline void recordRead(StationState& state, int observed, uint32_t now, const char* error) {
   state.reading = false;

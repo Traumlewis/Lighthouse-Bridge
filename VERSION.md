@@ -1,5 +1,11 @@
 # Version history
 
+## Timely BLE reads — LH-Bridge 0.1.46
+
+- Prioritize due readings for stations whose measurements are aging.
+- Reschedule failed read attempts so other due stations can use the radio.
+- Log the ESP-IDF error and stage when saving station configuration fails.
+
 ## Smaller firmware images — LH-Bridge 0.1.45
 
 - Exclude the disabled WiFiManager setup uploader from the firmware.

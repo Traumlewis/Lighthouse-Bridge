@@ -31,7 +31,7 @@ void matterSaveConfiguration() {
       String saved;
       if (!makeConfigString(saved,[&](auto& writer) { return streamConfiguration(writer,next,counter); }))
         error = "OUT_OF_MEMORY";
-      else persisted = prefs.putString("stations",saved) == saved.length();
+      else persisted = writeConfigNvsString("lhbridge", "stations", saved);
       if (persisted) {
         // Keep the live assignment/measurements paired until restart. The reply
         // returns the proposed fixed IDs; it never applies a stale BLE result.

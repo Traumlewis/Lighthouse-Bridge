@@ -2,8 +2,70 @@
 #include <cassert>
 #include <iostream>
 
+void testStationReadSchedule() {
+  using namespace bridge;
+  StationConfig configs[kStations]{};
+  StationState states[kStations]{};
+  StationReadRetry retries[kStations]{};
+  bool refresh[kStations]{};
+  for (auto& config : configs) std::strcpy(config.mac, "C0:00:00:00:00:01");
+
+  // An in-flight retry cannot bypass its minimum delay, even across millis wrap.
+  retries[0].pending = true;
+  retries[0].dueMs = 15;
+  assert(retries[0].matches(states[0]) && !retries[0].due(0xfffffff0U));
+  assert(retries[0].due(15));
+  ++states[0].generation;
+  assert(!retries[0].matches(states[0]));
+  retries[0] = StationReadRetry{};
+
+  // Power verification has priority and is the only read admitted in quiet mode.
+  recordRead(states[0], 0, 100, "");
+  recordRead(states[1], 0, 5000, "");
+  assert(selectStationRead(configs, states, refresh, retries, 1, 40000, false) == 0);
+  retries[0].pending = true;
+  retries[0].generation = states[0].generation;
+  retries[0].dueMs = 40500;
+  assert(selectStationRead(configs, states, refresh, retries, 0, 40000, false) == 1);
+  assert(selectStationRead(configs, states, refresh, retries, 0, 40500, false) == 0);
+  retries[0] = StationReadRetry{};
+  assert(selectStationRead(configs, states, refresh, retries, 1, 40000, true) == -1);
+  request(states[5], Target::On, 39000);
+  states[5].pending = false;
+  finish(states[5], states[5].generation, true, -1, 39500, "");
+  assert(selectStationRead(configs, states, refresh, retries, 1, 41000, true) == -1);
+  assert(selectStationRead(configs, states, refresh, retries, 1, 41500, true) == 5);
+  assert(selectStationRead(configs, states, refresh, retries, 1, 41500, false) == 5);
+  for (auto& state : states) state = StationState{};
+
+  // Model four real stations and twelve absent peers for five minutes.
+  unsigned cursor = 0;
+  unsigned attempts[kStations]{};
+  for (uint32_t now = 100; now < 300000;) {
+    const int picked = selectStationRead(configs, states, refresh, retries, cursor, now, false);
+    if (picked < 0) { now += 20; continue; }
+    auto& state = states[picked];
+    auto& retry = retries[picked];
+    ++attempts[picked];
+    now += picked < 4 ? 2000 : 3500;
+    for (unsigned i = 0; i < 4; ++i)
+      if (states[i].observed >= 0) assert(freshMeasurement(states[i], now));
+    if (picked < 4 || retry.matches(state)) {
+      retry.pending = false;
+      recordRead(state, picked < 4 ? 0 : -1, now, "");
+    } else {
+      retry.pending = true;
+      retry.generation = state.generation;
+      retry.dueMs = now + 500;
+    }
+    cursor = (picked + 1) % kStations;
+  }
+  for (unsigned count : attempts) assert(count >= 2);
+}
+
 int main() {
   using namespace bridge;
+  testStationReadSchedule();
   assert(!matchesTarget(Target::Sleep, 2)); // STANDBY never confirms SLEEP.
   assert(!matchesTarget(Target::On, 1)); // Starting never confirms steady ON.
   // Writing without response is not a physical-state confirmation.

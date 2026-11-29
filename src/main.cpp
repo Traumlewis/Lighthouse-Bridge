@@ -9,6 +9,7 @@
 #include <WiFiManager.h>
 #include <esp_wifi.h>
 #include <esp_ota_ops.h>
+#include <nvs.h>
 #if !defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <Update.h>
 #endif
@@ -386,6 +387,7 @@ void discoverStations() {
 void bleWorker(void*) {
   while (!bleWorkerAvailable.load()) vTaskDelay(pdMS_TO_TICKS(20));
   unsigned cursor = 0;
+  StationReadRetry readRetries[kStations]{};
   for (;;) {
     waitForBleCleanup();
     int selected = -1;
@@ -394,6 +396,7 @@ void bleWorker(void*) {
     uint32_t generation = 0;
     bool doScan = false;
     bool readOnly = false;
+    bool retryRead = false;
     bool identify = false, info = false;
     {
       Lock lock;
@@ -430,17 +433,14 @@ void bleWorker(void*) {
         scanning = doScan = true;
       }
       if (selected < 0 && !doScan) {
-        for (unsigned offset = 0; offset < kStations; ++offset) {
-          const unsigned i = (cursor + offset) % kStations;
-          const auto& state = states[i];
-          if ((remoteOnly || quiet) && !awaitingConfirmation(state, millis())) continue;
-          const uint32_t interval = readInterval(state, millis());
-          if (!configs[i].mac[0] || (!refreshRequested[i] && state.lastReadAttemptMs &&
-              millis() - state.lastReadAttemptMs < interval)) continue;
-          selected = i; config = configs[i]; readOnly = true;
-          generation = states[i].generation;
-          refreshRequested[i] = false; states[i].reading = true;
-          break;
+        selected = selectStationRead(configs, states, refreshRequested, readRetries,
+                                     cursor, millis(), remoteOnly || quiet);
+        if (selected >= 0) {
+          auto& state = states[selected];
+          config = configs[selected]; readOnly = true;
+          generation = state.generation;
+          retryRead = readRetries[selected].matches(state);
+          refreshRequested[selected] = false; state.reading = true;
         }
       }
       }
@@ -469,38 +469,50 @@ void bleWorker(void*) {
         identifySlot = -1;
       } else
       if (readOnly) {
-        // Retry one failed read without changing power. Yield to pending user
-        // commands between attempts, and let the device finish disconnecting.
-        for (unsigned attempt = 0; attempt < 2; ++attempt) {
-          if (attempt) {
-            bool urgent = false;
-            { Lock lock; for (auto& state : states) urgent |= state.pending;
-              urgent |= blePaused || states[selected].generation != generation; }
-            if (urgent) break;
-            // Vary timing so repeated attempts do not stay synchronized with
-            // a recurring Wi-Fi/radio event. Never send power while recovering.
-            vTaskDelay(pdMS_TO_TICKS(350 + esp_random() % 301));
-            if (bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT)) {
-              refreshRetryAddress(config);
-            }
-            { Lock lock; for (auto& state : states) urgent |= state.pending;
-              urgent |= blePaused || states[selected].generation != generation; }
-            if (urgent) break;
-          }
-          error[0] = '\0';
-          if (accessPower(config, nullptr, observed, error, bleError)) {
+        auto& retry = readRetries[selected];
+        bool mayRead = true;
+        if (retryRead && retry.recoverAddress) {
+          refreshRetryAddress(config);
+          Lock lock;
+          const auto& state = states[selected];
+          mayRead = !blePaused && state.generation == generation &&
+                    (!remoteOnly || awaitingConfirmation(state, millis()));
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+          mayRead &= !dashboardTransfer && (!commissioningQuiet || awaitingConfirmation(state, millis()));
+#endif
+          for (const auto& entry : states) mayRead &= !entry.pending;
+        }
+        bool ok = false;
+        if (mayRead) {
+          ok = accessPower(config, nullptr, observed, error, bleError);
+          if (ok) {
             Serial.printf("Station %d: read OK, worker_attempt=%u, observed=%d\n",
-                          config.id, attempt + 1, observed);
-            break;
+                          config.id, retryRead ? 2U : 1U, observed);
+          } else {
+            logBleFailure(config.id, error, bleError, retryRead ? 1U : 0U, config.addressType);
           }
-          logBleFailure(config.id, error, bleError, attempt, config.addressType);
         }
         bool becameConfirmed = false;
         {
           Lock lock;
-          const bool wasConfirmed = states[selected].commandConfirmed;
-          finishRead(states[selected], generation, observed, millis(), error, bleError);
-          becameConfirmed = !wasConfirmed && states[selected].commandConfirmed;
+          auto& state = states[selected];
+          state.reading = false;
+          if (state.generation != generation) retry.pending = false;
+          else if (mayRead) {
+            const uint32_t now = millis();
+            if (!retryRead && !ok) {
+              // Give other due stations the radio before the second attempt.
+              retry.generation = generation;
+              retry.dueMs = now + 350 + esp_random() % 301;
+              retry.pending = true;
+              retry.recoverAddress = bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT);
+            } else {
+              retry.pending = false;
+              const bool wasConfirmed = state.commandConfirmed;
+              finishRead(state, generation, observed, now, error, bleError);
+              becameConfirmed = !wasConfirmed && state.commandConfirmed;
+            }
+          }
         }
         if (becameConfirmed) Serial.printf("Station %d: command target confirmed, observed=%d\n", config.id, observed);
       } else {

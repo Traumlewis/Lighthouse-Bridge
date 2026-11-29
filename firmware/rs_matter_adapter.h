@@ -149,10 +149,7 @@ bool matterPrepareConfiguration(const StationConfig* next, std::string& error) {
   if (!makeConfigString(json,[&](auto& writer) { return streamRegistry(writer,planned); })) {
     error = "OUT_OF_MEMORY"; return false;
   }
-  Preferences own;
-  if (!own.begin("lhmatter",false)) { error = "MATTER_STORAGE_FAILED"; return false; }
-  const bool saved = own.putString("endpoints",json) == json.length(); own.end();
-  if (!saved) { error = "MATTER_STORAGE_FAILED"; return false; }
+  if (!writeConfigNvsString("lhmatter", "endpoints", json)) { error = "MATTER_STORAGE_FAILED"; return false; }
   (*matterRegistry) = planned;
   return true;
 }

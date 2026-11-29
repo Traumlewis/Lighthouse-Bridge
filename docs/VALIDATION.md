@@ -1,5 +1,49 @@
 # Firmware validation
 
+## LH-Bridge 0.1.46: BLE scheduling and configuration diagnostics
+
+A due measurement gains priority as its age approaches the 60-second
+limit. Failed read retries return to the worker queue between attempts.
+The native core test simulates four real stations and twelve absent
+peers for five minutes and checks that all stations are serviced and
+real readings stay fresh. It also covers generation and timer wrap,
+command verification priority, and quiet-mode scheduling.
+
+Failed configuration writes now log their NVS stage, ESP-IDF error
+code and value length. The station and endpoint payloads stay private.
+All six local builds passed package validation and matched 0.1.45's
+bootloader, partition table and boot-app0 per board. Native regression
+checks, 28 Python checks and the browser suite passed. The owner's
+C3 still reported 0.1.45 after local validation.
+
+The subsequent owner-authorized C3 SuperMini WLAN OTA from 0.1.45
+installed 0.1.46 on the first upload. The bridge retained all 16
+assignments and the same Matter pairing. A complete dashboard GET
+passed after startup and again after the test. For the four real
+stations, the first gaps between successful BLE reads were 31.4–32.3
+seconds, versus 88–90 on 0.1.45. The largest observed gap was 36.3
+seconds. All 28 full or compact status samples returned HTTP 200 and
+showed all four real stations reachable. All twelve test addresses
+logged both expected BLE timeout attempts within four minutes of
+boot. The smallest sampled largest free DMA block was 3,316 bytes.
+No unexpected restart appeared in the captured log. The test did not
+attempt configuration saves or verify long-run stability.
+
+### Dashboard inactivity on the physical C3
+
+With 16 configured addresses on 0.1.46, the live dashboard received all
+72 expected status replies during three minutes without interaction.
+Chromium kept the page visible in this environment. A separate debugger
+pause stopped polling for 75 seconds. The first status response after
+resume returned HTTP 200 in 336 ms, with all four real stations reachable
+and no warning. The USB log showed continued BLE reads and no restart.
+
+In a controlled browser-only test, one status request was aborted with a
+connection reset. The dashboard displayed “The Bridge could not be
+reached.” The next live status reply returned HTTP 200 and the online
+indicator recovered, but the warning remained visible. The actual
+inactivity run did not reproduce an unsolicited request failure.
+
 ## LH-Bridge 0.1.45: smaller firmware images
 
 The release builder stages the pinned WiFiManager library and omits the
@@ -29,6 +73,43 @@ app sizes are 1,961,456 bytes for classic ESP32, 1,944,880 for WeAct C3
 and C3 SuperMini, 1,926,864 for XIAO C3, 1,887,728 for S3 SuperMini,
 and 1,868,368 for XIAO S3. Live EN/DE selection and consent passed at
 1040, 390 and 320 px. No device was updated in this release check.
+
+### C3 test with fictional Bluetooth addresses
+
+On November 29 the owner's physical C3 SuperMini reported 0.1.45,
+four reachable stations, twelve unassigned rows and a paired Matter
+fabric. Two approved saves with twelve fictional static random Bluetooth
+addresses were rejected during persistence. The second response exposed
+HTTP 503 `SAVE_FAILED`. The firmware reaches this error when the
+`stations` NVS write returns fewer bytes than requested. The exact NVS
+error is unavailable in this firmware. The dashboard still replied and
+all four existing assignments and uptime were verified afterward.
+
+Saving one test address in row 5 succeeded. The expected software reset
+appeared on USB, and the test address persisted. All four real stations
+were read again, and the Matter fabric was retained. Both initial BLE
+attempts for the fictional address timed out with code 13. All seven
+post-restart status requests completed. The approved follow-up save
+for rows 6–16 again returned HTTP 503 `SAVE_FAILED`, without a restart.
+The four real assignments and row 5 remained saved, and rows 6–16
+remained empty. The C3 still served a complete dashboard over HTTP.
+
+In the follow-up, the C3 had 16 rows with nine addresses assigned at
+baseline. The owner approved removing rows 5–16 and recreating them.
+The first save left only the four verified original assignments. After
+the restart, the second save submitted all twelve new rows with unique
+fictional addresses already filled. Both saves returned HTTP 200. After
+the second software restart the C3 reported 16 saved addresses, the
+same four original assignments and the same Matter pairing.
+
+All 24 status requests passed during about two minutes of observation,
+and a full dashboard GET passed afterward. The USB log recorded BLE
+connection timeout code 13 for every test address. While the single
+worker processed those timeouts, the first two successful reads for
+each real station were 88–90 seconds apart. The four measurements
+expired and the stations briefly appeared unavailable before successful
+reads restored reachability. The smallest sampled largest free DMA
+block was 1,076 bytes. The twelve test addresses remain configured.
 
 ### Local flash-size trial on 0.1.44
 

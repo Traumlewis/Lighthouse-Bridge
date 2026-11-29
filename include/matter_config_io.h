@@ -13,3 +13,24 @@ template<class Render> bool makeConfigString(String& value,Render render) {
   ConfigStringSink sink{value}; JsonStreamWriter writer(sink);
   return render(writer) && value.length() == count.size;
 }
+
+inline bool writeConfigNvsString(const char* nameSpace, const char* key, const String& value) {
+  nvs_handle_t handle;
+  const char* phase = "open";
+  esp_err_t result = nvs_open(nameSpace, NVS_READWRITE, &handle);
+  if (result == ESP_OK) {
+    phase = "set";
+    result = nvs_set_str(handle, key, value.c_str());
+    if (result == ESP_OK) {
+      phase = "commit";
+      result = nvs_commit(handle);
+    }
+    nvs_close(handle);
+  }
+  if (result != ESP_OK) {
+    Serial.printf("Config save: nvs_key=%s, phase=%s, error=%s, code=0x%x, value_bytes=%u\n",
+                  key, phase, esp_err_to_name(result), static_cast<unsigned>(result),
+                  static_cast<unsigned>(value.length()));
+  }
+  return result == ESP_OK;
+}

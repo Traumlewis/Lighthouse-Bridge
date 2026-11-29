@@ -61,8 +61,10 @@ change. Keep current facts. User instructions win.
   six local boards. Actions run 46150204353 published 0.1.45. All six
   live manifests, chip and USB layouts, partition tables, OTA payloads,
   checksums and source ZIPs passed. The live EN/DE board selection and
-  consent checks passed at 1040, 390 and 320 px. Physical validation of
-  0.1.45 is pending.
+  consent checks passed at 1040, 390 and 320 px. On 0.1.45, the owner's
+  C3 SuperMini retained its four real stations and Matter pairing in
+  the November 29 configuration test. Physical setup and installation
+  via OTA to 0.1.45 were unverified.
 - Preserve the complete partition table including both 1.875 MiB app slots,
   NVS and OTA addresses. USB flash parts are bootloader at 0x1000 on classic or
   0x0 on C3/S3, partition table at 0x8000, boot-app0 at 0xe000 and app at
@@ -139,6 +141,31 @@ change. Keep current facts. User instructions win.
   retries after 5 s. Two failures, no reading or age >=60 s means unavailable.
   Never grant grace to an unmeasured post-write state. Background reads run
   about every 15 s, faster during startup/verification and slower when unreachable.
+- From 0.1.46, eligible command verification reads precede background reads.
+  Among due reads, give the oldest previously reachable measurements
+  priority from age 30 s. Keep round-robin selection otherwise. Schedule a
+  failed read's second attempt as a separate generation-bound BLE job with
+  the existing jitter. Preserve the 60 s measured freshness threshold.
+  All six local 0.1.46 packages passed layout and checksum verification.
+  Native scheduler tests and simulated browser flows passed. An authorized
+  WLAN OTA installed 0.1.46 on the owner's C3 SuperMini in one upload,
+  retaining all 16 assignments and its Matter fabric. After startup all
+  28 status samples reported the four real stations reachable. The first
+  successful read gaps were 31.4–32.3 s and the largest observed gap was
+  36.3 s, versus 88–90 s on the 0.1.45 trial. All twelve test addresses
+  completed both expected timeout attempts, with later retries delayed
+  by priority reads. The dashboard GET passed. Publication and long-run
+  validation remain pending.
+- A live 0.1.46 dashboard check with 16 configured addresses returned 72
+  successful status replies during three minutes without user interaction.
+  A separate 75-second Chromium script pause issued no status requests and
+  recovered on the first real reply. Forcing one status request to fail in
+  the test browser reproduced the warning, which remained after HTTP 200
+  restored the online indicator. No spontaneous warning or ESP reset
+  occurred during this test.
+- For a failed station or Matter registry save, log the NVS operation,
+  ESP-IDF error and byte count without logging the stored value. Keep both
+  NVS keys, data formats, write sequence and HTTP error contracts.
 - Coalesce identical active goals and supersede old jobs with a new target.
   At most three command and two read worker attempts, with one internal
   connect retry per call and a 3 s connect timeout. On HCI 0x3e only, use a
@@ -287,11 +314,30 @@ change. Keep current facts. User instructions win.
   sampled largest free DMA block was 2,548 bytes after the save.
   Preserve the distinction between sixteen saved rows and sixteen real
   BLE stations. Long-duration verification remains pending.
+  On 0.1.45 two owner-approved attempts to assign test addresses to all
+  twelve empty rows returned HTTP 503 at the station configuration save
+  (`SAVE_FAILED`). The USB log reached the persistence phase, and the
+  station rows and uptime stayed unchanged. Saving a test address for
+  row 5 alone succeeded and restarted the C3. The four real stations
+  read successfully and Matter retained its fabric. The fictional
+  address timed out with BLE code 13. Seven status requests passed.
+  The approved follow-up save for rows 6–16 again returned HTTP 503
+  `SAVE_FAILED`, with no restart. The dashboard remained reachable.
+  A later approved test removed rows 5–16, verified the restart with
+  only the four real assignments, then recreated all twelve rows with
+  addresses already filled in one save. Both saves and restarts passed.
+  All 16 addresses persisted, along with the existing Matter fabric.
+  All twelve test addresses timed out with BLE code 13. The first
+  successful read interval for stations 1–4 grew to 88–90 seconds and
+  briefly made all four unavailable before their next reads. All 24
+  status requests and a full dashboard GET passed. The smallest
+  sampled largest DMA block was 1,076 bytes. Rows 5–16 retain the test
+  addresses. Long-duration behavior remains unverified.
   An isolated 0.1.44 flash trial removed WiFiManager's two shadowed
   upload route registrations. App size fell by 2,832 bytes on classic
   ESP32 and 5,504 bytes on C3 SuperMini, with setup and regular OTA
-  symbols retained. The installed dependency and production build
-  still use the original WiFiManager source.
+  symbols retained. The trial left the installed library and 0.1.44
+  production build intact. The build-time change shipped in 0.1.45.
 - Keep Wi-Fi modem sleep enabled with WIFI_PS_MIN_MODEM before BLE and after
   reconnect. Seed the Matter network store from saved Wi-Fi. Preserve IPv6
   policy, custom hostname, AP and DNS-SD behavior.
