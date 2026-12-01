@@ -16,6 +16,14 @@ Simulated account, dashboard, GPIO and device-maintenance browser tests
 passed. The WebFlasher checks covered six board profiles, consent, both
 languages and the layout at 1040, 390 and 320 px.
 
+GitHub Actions run 46620704949 deployed commit `f9f57af` to the root
+WebFlasher. All six public manifests, chip headers, partition tables,
+USB segments, OTA payloads, checksums and source ZIPs passed verification.
+Live Chromium in English and German verified the version badge, C3 download
+link, consent gate and trademark notice at 1040, 390 and 320 px. The C3 OTA
+used a local build from the release source. The public packages were built
+on the GitHub runner.
+
 ## LH-Bridge 0.1.46: BLE scheduling and configuration diagnostics
 
 A due measurement gains priority as its age approaches the 60-second

@@ -143,6 +143,10 @@ change. Keep current facts. User instructions win.
   Show the selected board's verified manifest version at the top right of
   the installation panel. Keep the localized Valve trademark notice in
   the WebFlasher footer.
+  Actions run 46620704949 published 0.1.52 from f9f57af. The six live
+  manifests, chip headers, partition tables, USB and OTA images, checksums
+  and source ZIPs passed. Live EN/DE checks at 1040, 390 and 320 px verified
+  the version badge, C3 downloads, consent and trademark notice.
 - Release 0.1.30 adds the two XIAO profiles and is published from commit
   663a438 (Actions run 45163198385). All six live manifest, chip, flash,
   partition, OTA, checksum and ZIP checks passed. Live EN/DE board selection
