@@ -57,3 +57,8 @@ and deploys the verified files to the same WebFlasher.
 
 [MIT](LICENSE). See [protocol and dependency sources](docs/SOURCES.md) and the
 third-party notices included in the firmware ZIP.
+
+## Trademarks
+
+Valve and Valve Index are trademarks of Valve Corporation.
+Lighthouse Bridge is an independent open-source project.

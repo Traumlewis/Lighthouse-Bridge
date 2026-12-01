@@ -142,7 +142,7 @@ change. Keep current facts. User instructions win.
   Keep English/German, safe consent gating, board selection and USB single ownership.
   Show the selected board's verified manifest version at the top right of
   the installation panel. Keep the localized Valve trademark notice in
-  the WebFlasher footer.
+  the WebFlasher footer and the English notice in the GitHub README.
   Actions run 46620704949 published 0.1.52 from f9f57af. The six live
   manifests, chip headers, partition tables, USB and OTA images, checksums
   and source ZIPs passed. Live EN/DE checks at 1040, 390 and 320 px verified
