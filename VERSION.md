@@ -1,5 +1,15 @@
 # Version history
 
+## Dashboard and group controls — LH-Bridge 0.1.52
+
+- Confirm reachable stations first during group power commands and allow
+  status reads between attempts for unavailable stations.
+- Clear the dashboard connection warning after status polling recovers.
+- Refine the sign-in header, station controls, settings action rows and
+  Wi-Fi update picker. Link to the current firmware downloads.
+- Show the selected firmware version in the WebFlasher installation panel
+  and include the Valve trademark notice in English and German.
+
 ## Timely BLE reads — LH-Bridge 0.1.46
 
 - Prioritize due readings for stations whose measurements are aging.

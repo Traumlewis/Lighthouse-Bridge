@@ -1,5 +1,21 @@
 # Firmware validation
 
+## LH-Bridge 0.1.52: dashboard, group commands and WebFlasher
+
+The owner-authorized WLAN OTA installed 0.1.52 on the C3 SuperMini
+from the local 0.1.51 trial in one upload. The app used 1,947,360 bytes
+of each 1,966,080-byte slot. The partition table, bootloader and
+boot-app0 matched the previous trial. All 16 station assignments and the
+Matter fabric persisted, and all four real stations reported reachable
+after startup. The full dashboard and compact status request succeeded.
+Live Chromium at 390 px verified the ➜ sign-in button, arrowless
+language picker, hover treatment and board/version footer.
+
+Local scheduler, configuration, status and Matter tests passed.
+Simulated account, dashboard, GPIO and device-maintenance browser tests
+passed. The WebFlasher checks covered six board profiles, consent, both
+languages and the layout at 1040, 390 and 320 px.
+
 ## LH-Bridge 0.1.46: BLE scheduling and configuration diagnostics
 
 A due measurement gains priority as its age approaches the 60-second
@@ -454,6 +470,11 @@ truncated. The commissioning window stayed closed in this excerpt.
   the largest free internal and DMA-capable heap blocks during normal polling.
 - For more flash space, use the linker map to look for removable library code.
   Evaluate task-stack changes after measuring pairing, OTA and station control.
+- On the C3, capture free internal heap and the largest contiguous internal
+  heap block when `BLE_NO_MEMORY` occurs. Keep local allocation failures
+  distinguishable from station connection timeouts. If the samples show a
+  recurring pattern, evaluate a short, bounded deferral for the affected
+  attempts while preserving measured status and existing retry limits.
 
 ## LH-Bridge 0.1.36: C3 commissioning crash workaround
 

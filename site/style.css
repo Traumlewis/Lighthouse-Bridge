@@ -133,6 +133,24 @@ h2 { font-size: clamp(22px, 2.6vw, 27px); letter-spacing: -.035em; }
   background: var(--panel);
 }
 
+.install-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.install-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+
+#firmware-version {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 4px 9px;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .muted, .hint { color: var(--muted); }
 .panel p { margin: 12px 0 0; }
 .panel .muted { font-size: 15px; }
@@ -225,7 +243,8 @@ esp-web-install-button { max-width: 100%; color: var(--warn); font-size: 14px; }
 }
 .plain-key:disabled { opacity: 1; cursor: default; }
 
-footer { gap: 18px; padding-top: 20px; }
+footer { gap: 8px 18px; padding-top: 20px; }
+.trademark-notice { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 13px; }
 
 .sr-only {
   position: absolute;
@@ -242,4 +261,6 @@ footer { gap: 18px; padding-top: 20px; }
 
 @media (max-width: 380px) {
   .site-header { justify-content: flex-start; }
+  .install-heading { gap: 8px; }
+  #firmware-version { padding-inline: 7px; font-size: 11px; }
 }

@@ -1,4 +1,4 @@
-import { translations } from './translations.js?v=webflasher-2';
+import { translations } from './translations.js?v=webflasher-3';
 import { boardFamilies, validRsMatterParts } from './flash-layout.mjs?v=0.1.46';
 import { watchDeviceInfo, parseDeviceInfo } from './serial-info.mjs?v=local-mode-0.1.15';
 import { parseMatterInfo } from './matter-info.mjs?v=0.1.29';
@@ -13,7 +13,9 @@ let connection = null, starting = false, info = null, deviceInfo = null, usbStat
 const text = key => translations[language][key];
 
 function render() {
-  $('matter-load').textContent = text(loadState) + (version ? ' · LH-Bridge ' + version : '');
+  $('firmware-version').hidden = !version;
+  $('firmware-version').textContent = version ? 'LH-Bridge ' + version : '';
+  $('matter-load').textContent = text(loadState);
   $('matter-load').classList.toggle('error', loadState === 'unavailable');
   $('matter-install').disabled = !ready || !$('matter-confirm').checked || Boolean(connection) || starting;
   $('rs-board').disabled=Boolean(connection)||starting;

@@ -249,7 +249,8 @@ bool queueTarget(int slot, Target target, bool configuredOff = false) {
   if (blePaused || portalRequested || otaPrepared || restartPending) return false;
   for (unsigned i = 0; i < kStations; ++i) {
     if ((slot < 0 || slot == static_cast<int>(configs[i].id)) && configs[i].mac[0]) {
-      request(states[i], configuredOff ? offTarget(configs[i]) : target, millis());
+      request(states[i], configuredOff ? offTarget(configs[i]) : target, millis(),
+              slot < 0 && !remoteOnly);
       accepted = true;
     }
   }
@@ -394,6 +395,8 @@ void bleWorker(void*) {
     StationConfig config;
     Target target = Target::Sleep;
     uint32_t generation = 0;
+    unsigned commandAttempt = 0;
+    bool recoverCommandAddress = false;
     bool doScan = false;
     bool readOnly = false;
     bool retryRead = false;
@@ -411,36 +414,53 @@ void bleWorker(void*) {
 #else
       constexpr bool quiet = false;
 #endif
-      for (unsigned offset = 0; offset < kStations; ++offset) {
-        const unsigned i = (cursor + offset) % kStations;
-        if (!states[i].pending) continue;
-        selected = i;
-        config = configs[i];
-        target = states[i].requested;
-        generation = states[i].generation;
-        states[i].pending = false;
-        states[i].busy = true;
-        break;
+      const uint32_t now = millis();
+      selected = selectStationCommand(states, cursor, now);
+      // A three-attempt write to an absent peer can consume much of the
+      // confirmation window. Give already-sent group commands their reads first.
+      const bool verifyGroup = selected >= 0 && preferGroupConfirmation(states, states[selected], now);
+      if (verifyGroup) {
+        const int verification = selectStationRead(configs, states, refreshRequested, readRetries, cursor, now, true);
+        if (verification >= 0 || slowGroupCommand(states[selected], now)) selected = verification;
+        readOnly = verification >= 0;
       }
-      if (selected < 0 && identifySlot >= 0) {
+      if (!quiet && selected >= 0 && !readOnly && slowGroupCommand(states[selected], now)) {
+        const int refresh = selectStationRead(configs, states, refreshRequested, readRetries,
+                                              cursor, now, false, true);
+        if (refresh >= 0) {
+          selected = refresh;
+          readOnly = true;
+        }
+      }
+      if (selected >= 0 && !readOnly) {
+        target = states[selected].requested;
+        commandAttempt = states[selected].commandAttempt;
+        recoverCommandAddress = commandAttempt && states[selected].commandRecoverAddress;
+        states[selected].pending = false;
+        states[selected].busy = true;
+      }
+      if (!verifyGroup && selected < 0 && identifySlot >= 0) {
         selected = identifySlot;
-        config = configs[selected];
         identify = true;
         info = stationInfoJob;
       }
-      if (selected < 0 && scanPending && !quiet) {
+      if (!verifyGroup && selected < 0 && scanPending && !quiet) {
         scanPending = false;
         scanning = doScan = true;
       }
-      if (selected < 0 && !doScan) {
+      if (!verifyGroup && selected < 0 && !doScan) {
         selected = selectStationRead(configs, states, refreshRequested, readRetries,
-                                     cursor, millis(), remoteOnly || quiet);
-        if (selected >= 0) {
-          auto& state = states[selected];
-          config = configs[selected]; readOnly = true;
-          generation = state.generation;
+                                     cursor, now, remoteOnly || quiet);
+        readOnly = selected >= 0;
+      }
+      if (selected >= 0) {
+        config = configs[selected];
+        auto& state = states[selected];
+        generation = state.generation;
+        if (readOnly) {
           retryRead = readRetries[selected].matches(state);
-          refreshRequested[selected] = false; state.reading = true;
+          refreshRequested[selected] = false;
+          state.reading = true;
         }
       }
       }
@@ -480,7 +500,16 @@ void bleWorker(void*) {
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
           mayRead &= !dashboardTransfer && (!commissioningQuiet || awaitingConfirmation(state, millis()));
 #endif
-          for (const auto& entry : states) mayRead &= !entry.pending;
+          const uint32_t now = millis();
+          const int command = selectStationCommand(states, cursor, now);
+          if (command >= 0) {
+            const auto& pending = states[command];
+            bool refreshAllowed = !remoteOnly && slowGroupCommand(pending, now) && refreshBeforeSlowGroup(state, now);
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+            refreshAllowed &= !commissioningQuiet;
+#endif
+            mayRead &= refreshAllowed || (preferGroupConfirmation(states, pending, now) && awaitingConfirmation(state, now));
+          }
         }
         bool ok = false;
         if (mayRead) {
@@ -516,9 +545,10 @@ void bleWorker(void*) {
         }
         if (becameConfirmed) Serial.printf("Station %d: command target confirmed, observed=%d\n", config.id, observed);
       } else {
-      for (unsigned attempt = 0; attempt < 3; ++attempt) {
+      bool retryDeferred = false;
+      for (unsigned attempt = commandAttempt; attempt < kCommandAttempts; ++attempt) {
         { Lock lock; if (states[selected].generation != generation) break; }
-        if (attempt && bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT)) {
+        if (recoverCommandAddress) {
           refreshRetryAddress(config);
           { Lock lock; if (states[selected].generation != generation) break; }
         }
@@ -526,17 +556,29 @@ void bleWorker(void*) {
         sent = accessPower(config, &target, observed, error, bleError);
         if (sent) break;
         logBleFailure(config.id, error, bleError, attempt, config.addressType);
-        if (attempt < 2) vTaskDelay(pdMS_TO_TICKS(600 * (attempt + 1) + esp_random() % 301));
+        if (attempt + 1 < kCommandAttempts) {
+          recoverCommandAddress = bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT);
+          const uint32_t backoff = 600 * (attempt + 1) + esp_random() % 301;
+          {
+            Lock lock;
+            retryDeferred = deferGroupCommandRetry(states[selected], generation, attempt,
+                                                   millis() + backoff, recoverCommandAddress);
+          }
+          if (retryDeferred) break;
+          vTaskDelay(pdMS_TO_TICKS(backoff));
+        }
       }
-      bool confirmed = false;
-      {
-        Lock lock;
-        finish(states[selected], generation, sent, observed, millis(), error);
-        states[selected].bleError = bleError;
-        confirmed = states[selected].commandConfirmed && states[selected].generation == generation;
+      if (!retryDeferred) {
+        bool confirmed = false;
+        {
+          Lock lock;
+          finish(states[selected], generation, sent, observed, millis(), error);
+          states[selected].bleError = bleError;
+          confirmed = states[selected].commandConfirmed && states[selected].generation == generation;
+        }
+        Serial.printf("Station %d: %s, %s, observed=%d, confirmed=%s\n", config.id,
+                      targetName(target), sent ? "sent" : error, observed, confirmed ? "true" : "false");
       }
-      Serial.printf("Station %d: %s, %s, observed=%d, confirmed=%s\n", config.id,
-                    targetName(target), sent ? "sent" : error, observed, confirmed ? "true" : "false");
       }
       cursor = (selected + 1) % kStations;
     }

@@ -2,6 +2,84 @@
 #include <cassert>
 #include <iostream>
 
+void testGroupCommandSchedule() {
+  using namespace bridge;
+  StationState states[kStations]{};
+  for (auto& s : states) request(s, Target::On, 100000, true);
+  for (unsigned i = 0; i < 4; ++i) recordRead(states[i], 0, 99000, "");
+  recordRead(states[7], 0, 40000, "");
+  assert(selectStationCommand(states, 7, 100000) == 0);
+  auto& real = states[0];
+  real.pending = false;
+  finish(real, real.generation, true, 8, 102000, "");
+  assert(preferGroupConfirmation(states, states[7], 104000));
+  assert(!preferGroupConfirmation(states, states[1], 104000));
+  assert(preferGroupConfirmation(states, states[1], 117000));
+  assert(selectStationCommand(states, 7, 104000) == 1);
+  for (unsigned i = 1; i < 4; ++i) states[i].pending = false;
+  const int other = selectStationCommand(states, 7, 104000);
+  assert(other == 7 && slowGroupCommand(states[other], 104000));
+  assert(!preferGroupConfirmation(states, states[7], 132000));
+  recordRead(real, 11, 120000, "");
+  assert(real.commandConfirmed && !preferGroupConfirmation(states, states[7], 120000));
+  const auto generation = states[14].generation;
+  request(states[14], Target::On, 120001);
+  assert(states[14].generation == generation);
+  assert(selectStationCommand(states, 7, 120001) == 14);
+}
+
+void testGroupRetrySchedule() {
+  using namespace bridge;
+  StationConfig configs[kStations]{};
+  StationState states[kStations]{};
+  StationReadRetry readRetries[kStations]{};
+  bool refresh[kStations]{};
+  unsigned attempts[kStations]{};
+  uint32_t now = 100000;
+  for (unsigned i = 0; i < kStations; ++i) {
+    std::strcpy(configs[i].mac, "C0:00:00:00:00:01");
+    if (i < 4) recordRead(states[i], 11, now, "");
+    else request(states[i], Target::On, now, true);
+  }
+  unsigned cursor = 4;
+  for (;;) {
+    const int job = selectStationCommand(states, cursor, now);
+    if (job < 0) break;
+    assert(now < 300000);
+    const int read = selectStationRead(configs, states, refresh, readRetries, cursor, now, false, true);
+    if (read >= 0) {
+      now += 2000;
+      recordRead(states[read], 11, now, "");
+      cursor = (read + 1) % kStations;
+    } else {
+      auto& state = states[job];
+      assert(state.commandAttempt == attempts[job]);
+      for (unsigned i = 4; i < kStations; ++i) assert(attempts[i] >= attempts[job]);
+      state.pending = false;
+      state.busy = true;
+      now += 3200;
+      const unsigned attempt = attempts[job]++;
+      if (!deferGroupCommandRetry(state, state.generation, attempt, now + 800, true))
+        finish(state, state.generation, false, -1, now, "BLE_CONNECT_FAILED");
+      cursor = (job + 1) % kStations;
+    }
+    for (unsigned i = 0; i < 4; ++i) assert(freshMeasurement(states[i], now));
+  }
+  for (unsigned i = 4; i < kStations; ++i) {
+    assert(attempts[i] == 3 && !states[i].pending && !states[i].busy);
+    assert(std::strcmp(commandStatus(states[i], now), "failed") == 0);
+  }
+  auto& state = states[4];
+  request(state, Target::On, 0xfffffff0U, true);
+  assert(deferGroupCommandRetry(state, state.generation, 0, 20, true));
+  assert(selectStationCommand(states, 4, 10) < 0);
+  assert(selectStationCommand(states, 4, 20) == 4 && state.commandRecoverAddress);
+  const auto generation = state.generation;
+  request(state, Target::Sleep, 21, true);
+  assert(!deferGroupCommandRetry(state, generation, 0, 22, false));
+  assert(selectStationCommand(states, 4, 21) == 4 && state.commandAttempt == 0);
+}
+
 void testStationReadSchedule() {
   using namespace bridge;
   StationConfig configs[kStations]{};
@@ -66,6 +144,8 @@ void testStationReadSchedule() {
 int main() {
   using namespace bridge;
   testStationReadSchedule();
+  testGroupCommandSchedule();
+  testGroupRetrySchedule();
   assert(!matchesTarget(Target::Sleep, 2)); // STANDBY never confirms SLEEP.
   assert(!matchesTarget(Target::On, 1)); // Starting never confirms steady ON.
   // Writing without response is not a physical-state confirmation.

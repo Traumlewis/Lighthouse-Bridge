@@ -6,7 +6,7 @@ for(const lang of ['en','de'])for(const width of [1280,390,320]){
  const page=await browser.newPage({viewport:{width,height:1100}}),calls=[],errors=[];
  let signed=false,room='',rejectRoom=false,rejectMaintenance=false,restarting=false,restartProbes=0;
  const account={password_required:false,alexa_protocol:'matter',network_mode:'home',matter_ready:true,api_key:'111111111111111111111111',setup_ssid:'Example-Bridge',hostname:'example'};
- const status={version:'0.1.46',network_mode:'home',wifi_connected:true,alexa_protocol:'matter',matter_ready:true,matter_paired:true,stations:[],discovered:[]};
+ const status={version:'0.1.52',network_mode:'home',wifi_connected:true,alexa_protocol:'matter',matter_ready:true,matter_paired:true,stations:[],discovered:[]};
  page.on('pageerror',e=>errors.push(e.message));await page.route('http://bridge.test/**',route=>{
   const r=route.request(),p=new URL(r.url()).pathname;calls.push({p,method:r.method(),body:r.postDataJSON()});
   if(p==='/')return route.fulfill({contentType:'text/html',body:html});
@@ -38,11 +38,11 @@ for(const lang of ['en','de'])for(const width of [1280,390,320]){
  status.stations[0]={...status.stations[0],mac:'02:00:00:00:00:01',configured:true};await page.evaluate(()=>refresh());
  assert.equal(await page.locator('.intro h1').isVisible(),false);assert.equal(await page.locator('.intro p[data-t="intro"]').isVisible(),false);
  await page.locator('#room-edit').click();await page.locator('#room-input').fill('Draft 🎮');await page.evaluate(()=>refresh());
- await page.locator('#language').selectOption(lang==='en'?'de':'en');assert.equal(await page.locator('#room-input').inputValue(),'Draft 🎮');
+ await page.evaluate(value=>setLanguage(value,true),lang==='en'?'de':'en');assert.equal(await page.locator('#room-input').inputValue(),'Draft 🎮');
  await page.locator('#room-input').press('Escape');assert.equal(calls.filter(x=>x.p==='/api/room').length,0);
  await page.locator('#room-edit').focus();await page.keyboard.press('Enter');await page.locator('#room-input').fill('Leas <VR> 🎮');await page.locator('#room-form button[type=submit]').click();
  await page.waitForFunction(()=>account.room_name==='Leas <VR> 🎮');assert.equal(room,'Leas <VR> 🎮');assert.equal(await page.locator('#room-label').textContent(),room);assert.equal(await page.locator('#room-label').locator('*').count(),0);
- await page.locator('#language').selectOption(lang);assert.equal(await page.locator('#room-label').textContent(),room);
+ await page.evaluate(value=>setLanguage(value,true),lang);assert.equal(await page.locator('#room-label').textContent(),room);
  await page.locator('#room-edit').click();rejectRoom=true;await page.locator('#room-input').fill('Rejected');await page.locator('#room-form button[type=submit]').click();await page.waitForFunction(()=>!ownerBusy);assert.equal(await page.locator('#room-label').textContent(),room);await page.locator('#room-cancel').click();rejectRoom=false;
  await page.reload();await page.waitForFunction(()=>current&&!polling);assert.equal(await page.locator('#room-label').textContent(),room);
  await page.locator('#danger-settings summary').click();

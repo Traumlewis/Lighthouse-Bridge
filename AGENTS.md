@@ -39,7 +39,50 @@ change. Keep current facts. User instructions win.
 - `firmware/` contains the Arduino entry point and no_std Rust library.
   `src/main.cpp` owns the worker and HTTP workflow. `src/dashboard.html` is the
   dashboard source, with its firmware version substituted at build time and
-  embedded as gzip. `include/` contains shared firmware headers.
+  embedded as gzip. Embed the selected board profile's label in the
+  sign-in footer, including after logout. Once signed in, keep showing the
+  network address in the footer. `include/` contains shared firmware headers.
+- Use the shared settings action row for buttons in dashboard settings.
+  Align it with the panel content, keep a 48 px minimum button height,
+  and stack grouped actions on screens up to 360 px wide. Keep the
+  pairing-code and key copy controls styled as inline text. Local EN/DE
+  checks cover 1280, 390 and 320 px.
+  Keep the dashboard sign-out symbol ⎆ (U+2386) in a circular button
+  directly right of the network status. Match the status badge height and
+  keep the translated accessible name. Show the badge-styled language
+  picker only on sign-in, directly right of the status and without an
+  arrow. Align both header controls to the right on sign-in and in the
+  dashboard.
+  Keep the sign-in submit button beside the password input at desktop and
+  mobile widths, with the ➜ (U+279C) glyph and a translated accessible name.
+  The OTA picker styles the native file input with translated empty-state
+  text and shows the selected filename. Keep native keyboard access, the
+  required `.lhota` input and the separate Install update action.
+  Keep Identify and Remove side by side in each station header. If the
+  title and actions need more space, wrap the action pair together.
+  The owner-approved WLAN OTA installed a local 0.1.47 layout test build
+  on the C3 SuperMini in one upload. All 16 assignments and Matter pairing
+  persisted, and all four real stations were reachable. A live 390 px
+  browser check verified the station header and all five settings actions.
+  The public WebFlasher was on 0.1.46 at the time of this trial.
+  The owner-approved 0.1.48 C3 SuperMini layout trial includes the shared
+  action rows and the new native OTA file-picker styling with the original
+  lime accent. The first WLAN upload disconnected and left 0.1.47 booted.
+  A retry in 256-byte blocks completed the OTA. All 16 assignments and
+  Matter pairing persisted, and the four real stations were reachable.
+  A live 390 px browser check opened the firmware picker and verified the
+  displayed filename without submitting another update.
+  The owner-authorized WLAN OTA installed the local 0.1.51 dashboard trial
+  on the C3 SuperMini in one upload. All 16 assignments and the Matter
+  fabric persisted, and the four real stations became reachable after
+  startup. Live Chromium at 390 px verified the board label, version
+  separator and arrowless language picker next to the sign-in status.
+  The owner-authorized C3 SuperMini WLAN OTA from 0.1.51 to 0.1.52
+  succeeded in one upload. All 16 assignments and the Matter fabric
+  persisted. All four real stations reported reachable after startup.
+  Live Chromium at 390 px verified the sign-in arrow, language hover,
+  board label and version separator. C3 and classic ESP32 local builds
+  fit the existing app slots.
 - Starting with 0.1.29, the WebFlasher, dashboard, boot banner and Matter
   software version string show `LH-Bridge <version>`. Manifest, API and USB
   protocol version fields use the numeric version without a product suffix.
@@ -97,6 +140,9 @@ change. Keep current facts. User instructions win.
   The main-branch workflow builds, checks and deploys Pages. Verify live
   manifests, chip headers, partitions, OTA comparisons and hashes after deploy.
   Keep English/German, safe consent gating, board selection and USB single ownership.
+  Show the selected board's verified manifest version at the top right of
+  the installation panel. Keep the localized Valve trademark notice in
+  the WebFlasher footer.
 - Release 0.1.30 adds the two XIAO profiles and is published from commit
   663a438 (Actions run 45163198385). All six live manifest, chip, flash,
   partition, OTA, checksum and ZIP checks passed. Live EN/DE board selection
@@ -176,6 +222,44 @@ change. Keep current facts. User instructions win.
   connectable report types. Retry the assigned address even when unseen.
   Keep physical BLE-active true through asynchronous cleanup and wait until
   the created-client count is zero before another job or Wi-Fi setup.
+  An owner-approved All on test on 0.1.48 with four real and twelve fictitious
+  assignments returned HTTP 202 after 85 ms. The command queue processed
+  nine fictitious assignments before the real ones. The four real writes
+  finished 106–112 s after the click, and all four measured steady ON by
+  about 154 s. The remaining three fictitious commands delayed verification
+  past the 30 s confirmation window, so the command history remained
+  unconfirmed despite fresh ON measurements. No restart occurred.
+  In Wi-Fi modes, group commands prioritize stations with a fresh
+  measurement. Defer absent or stale group targets while a sent
+  group command awaits read-only confirmation. Give due confirmation
+  reads priority over fresh group targets from age 15 s. Individual
+  commands keep priority. Preserve the 30 s confirmation limit,
+  attempt limits and existing Remote Mode scheduling.
+  The local 0.1.49 test build passed packaging on classic ESP32, C3
+  SuperMini and S3 SuperMini. The authorized C3 WLAN update succeeded
+  on the slower second upload and retained all 16 assignments and its
+  Matter pairing. In the follow-up with the same four real and twelve
+  fictitious assignments, the four real writes finished 5–11 s after
+  All on and were confirmed 19–25 s after the click. All twelve
+  fictitious commands exhausted their existing retries afterward.
+  Background measurements of the four real stations expired during that
+  queue tail and recovered after it drained. All four were left on.
+  The 0.1.50 trial defers failed Wi-Fi group command attempts with the
+  existing backoff and generation checks. Give all first attempts
+  priority over deferred retries and service retries by attempt number.
+  Before a slow group write, allow due reads of previously reachable
+  stations from a measurement age of 30 s. Honor BLE/HTTP pauses and the
+  commissioning quiet window. Preserve individual and Remote Mode
+  retry behavior, HCI 0x3e recovery and the three-attempt maximum.
+  The local 0.1.50 test packages fit the existing slots on classic ESP32,
+  C3 SuperMini and S3 SuperMini. The authorized C3 WLAN update passed
+  on the first upload, retaining all 16 assignments and the Matter fabric.
+  In the browser test with four real and twelve fictitious assignments,
+  All on confirmed the four real stations in 20.1–26.5 s. All four stayed
+  reachable, with at most 34.6 s between successful measurements after
+  confirmation. All twelve fictitious targets exhausted three attempts
+  each by 162.5 s. One attempt logged BLE_NO_MEMORY during the test.
+  All four real stations were left on.
 - Confirm command delivery with separate read-only checks for at most 30 s
   from last send. Confirm only matching steady ON, Sleep or Standby. Keep
   command history latched independently of later state. Never auto-resend on

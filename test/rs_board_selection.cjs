@@ -11,11 +11,25 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  });
  await page.goto('https://flasher.test/Lighthouse-Bridge/?lang='+lang);
  await page.waitForFunction(()=>!document.querySelector('#matter-download').hidden);
+ const version=page.locator('#firmware-version');
+ const trademark=page.locator('footer .trademark-notice');
+ assert.match(await trademark.textContent(),lang==='en'?/trademarks of Valve Corporation/:/Marken der Valve Corporation/);
+ for(const width of [1040,390,320]){
+   await page.setViewportSize({width,height:1000});
+   const heading=await page.locator('.install-heading').boundingBox();
+   const badge=await version.boundingBox();
+   assert.equal(badge.x+badge.width,heading.x+heading.width);
+   assert.equal(badge.y,heading.y);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ }
+ await page.setViewportSize({width:390,height:1000});
  const boards=['esp32','weact-c3','c3-supermini','s3-supermini','xiao-c3','xiao-s3'];
  assert.deepEqual(await page.locator('#rs-board option').evaluateAll(options=>options.map(option=>option.value)),boards);
  for(const board of boards){
  await page.locator('#rs-board').selectOption(board);await page.waitForFunction(()=>!document.querySelector('#matter-download').hidden);
  const manifest=board==='esp32'?'manifest.json':`rs-matter-${board}-manifest.json`;
+ assert.equal(await version.textContent(),'LH-Bridge '+JSON.parse(fs.readFileSync(path.join(root,manifest))).version);
+ assert.doesNotMatch(await page.locator('#matter-load').textContent(),/LH-Bridge/);
  assert.equal(await page.locator('#matter-installer').getAttribute('manifest'),manifest);
  assert.match(await page.locator('#matter-download').getAttribute('href'),new RegExp('firmware/rs-matter/'+(board==='esp32'?'':board+'/')));
  assert.equal(await page.locator('#matter-confirm').isChecked(),false);assert.equal(await page.locator('#matter-install').isDisabled(),true);
@@ -25,6 +39,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  for(const board of ['c3-supermini','xiao-s3']){
   await page.locator('#rs-board').selectOption(board);
   await page.waitForFunction(()=>document.querySelector('#matter-load').classList.contains('error'));
+  assert.equal(await version.isHidden(),true);
   assert.equal(await page.locator('#matter-install').isDisabled(),true);
   assert.equal(await page.locator('#matter-ota').isHidden(),true);
  }

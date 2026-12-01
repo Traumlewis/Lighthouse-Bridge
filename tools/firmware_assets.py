@@ -1,6 +1,7 @@
 """Validation and dashboard packing shared by the rs-matter build and WebFlasher."""
 import gzip
 import hashlib
+from html import escape
 from pathlib import Path
 import struct
 
@@ -38,10 +39,11 @@ def validate_segments(segments, chip_id=0, boot_offset=0x1000, flash_mib=4):
         raise ValueError('Firmware must keep the existing complete partition layout')
 
 
-def render_dashboard(version, html_path):
+def render_dashboard(version, board_label, html_path):
     from zopfli.gzip import compress
 
-    html = (ROOT / 'src/dashboard.html').read_text().replace('@FIRMWARE_VERSION@', version)
+    html = (ROOT / 'src/dashboard.html').read_text()
+    html = html.replace('@FIRMWARE_VERSION@', version).replace('@BOARD_LABEL@', escape(board_label))
     html_path.write_text(html)
     compressed = compress(html.encode(), numiterations=15)
     if gzip.decompress(compressed) != html.encode():

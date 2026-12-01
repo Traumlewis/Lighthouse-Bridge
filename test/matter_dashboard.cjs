@@ -170,7 +170,7 @@ assert.ok(html.includes('>LH-Bridge '+version+'</button>'));
 
    }
    await page.locator('#matter-code').evaluate(node=>node.textContent='translated text');await page.locator('#matter-code').click();assert.equal(await page.evaluate(()=>window.copied),code);
-   await page.locator('#language').selectOption(lang==='en'?'de':'en');assert.equal(await page.locator('#matter-code').textContent(),code);
+   await page.evaluate(value=>setLanguage(value,true),lang==='en'?'de':'en');assert.equal(await page.locator('#matter-code').textContent(),code);
    let releaseRenew;
    {
     infoGate=new Promise(resolve=>releaseRenew=resolve);

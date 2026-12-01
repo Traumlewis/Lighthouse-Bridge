@@ -17,7 +17,7 @@ from rs_matter_link import (
     validate_wifi_wrapper,
 )
 
-VERSION = '0.1.46'
+VERSION = '0.1.52'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -82,7 +82,7 @@ def main():
     sketch.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / 'firmware/RsMatter.ino', sketch)
     shutil.copy2(ROOT / 'partitions.csv', sketch)
-    (sketch / 'web_ui_gzip.h').write_text(render_dashboard(VERSION, sketch / 'matter-ui.html'))
+    (sketch / 'web_ui_gzip.h').write_text(render_dashboard(VERSION, board['label'], sketch / 'matter-ui.html'))
     shutil.copy2(ROOT/'firmware/rs_platform.cpp',sketch/'rs_platform.cpp')
     crate=ROOT/'firmware/rust'
     rustlib=crate/'target'/board['target']/'release/liblighthouse_rs_matter.a'

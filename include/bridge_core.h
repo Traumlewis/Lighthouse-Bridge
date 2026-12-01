@@ -94,6 +94,7 @@ struct StationReading {
   bool reading = false;
   bool reachable = false;
   uint8_t readFailures = 0;
+  bool groupCommand = false;
   int bleError = 0;
   uint32_t lastReadAttemptMs = 0;
   uint32_t requestedMs = 0;
@@ -104,6 +105,9 @@ struct StationReading {
 };
 struct StationState : StationReading {
   char error[96] = {};
+  uint32_t commandRetryDueMs = 0;
+  uint8_t commandAttempt = 0;
+  bool commandRecoverAddress = false;
 };
 inline bool measuredOn(const StationState& state) {
   return state.observed == 0x0b || state.observed == 0x01 ||
@@ -130,6 +134,37 @@ inline bool matchesTarget(Target target, int observed) {
 inline bool awaitingConfirmation(const StationReading& state, uint32_t now) {
   return state.hasRequest && state.sent && !state.commandConfirmed &&
          !state.pending && !state.busy && now - state.lastSentMs < kCommandConfirmationWindowMs;
+}
+inline bool slowGroupCommand(const StationState& state, uint32_t now) {
+  return state.groupCommand && (state.commandAttempt || !freshMeasurement(state, now));
+}
+constexpr unsigned kCommandAttempts = 3;
+inline int selectStationCommand(const StationState* states, unsigned cursor, uint32_t now) {
+  int next = -1;
+  unsigned bestPriority = kCommandAttempts + 1;
+  for (unsigned offset = 0; offset < kStations; ++offset) {
+    const unsigned i = (cursor + offset) % kStations;
+    const auto& state = states[i];
+    if (!state.pending) continue;
+    if (state.commandAttempt && now - state.commandRetryDueMs >= 0x80000000U) continue;
+    if (!state.groupCommand) return i;
+    const unsigned priority = state.commandAttempt ? state.commandAttempt + 1 : slowGroupCommand(state, now);
+    if (priority < bestPriority) { next = i; bestPriority = priority; }
+  }
+  return next;
+}
+inline bool refreshBeforeSlowGroup(const StationReading& state, uint32_t now) {
+  return state.reachable && state.observed >= 0 && !state.pending && !state.busy &&
+         now - state.observedMs >= kMeasurementLifetimeMs / 2;
+}
+inline bool preferGroupConfirmation(const StationState* states, const StationState& command,
+                                    uint32_t now) {
+  if (!command.groupCommand) return false;
+  const bool slowCommand = slowGroupCommand(command, now);
+  for (unsigned i = 0; i < kStations; ++i)
+    if (states[i].groupCommand && awaitingConfirmation(states[i], now) &&
+        (slowCommand || now - states[i].lastSentMs >= kCommandConfirmationWindowMs / 2)) return true;
+  return false;
 }
 inline const char* commandStatus(const StationReading& state, uint32_t now) {
   if (!state.hasRequest) return "none";
@@ -158,7 +193,8 @@ struct StationReadRetry {
 
 inline int selectStationRead(const StationConfig* configs, const StationState* states,
                              const bool* refresh, const StationReadRetry* retries,
-                             unsigned cursor, uint32_t now, bool confirmationOnly) {
+                             unsigned cursor, uint32_t now, bool confirmationOnly,
+                             bool preserveFreshness = false) {
   int next = -1;
   uint32_t oldest = 0;
   for (unsigned offset = 0; offset < kStations; ++offset) {
@@ -166,7 +202,9 @@ inline int selectStationRead(const StationConfig* configs, const StationState* s
     const auto& state = states[i];
     const auto& retry = retries[i];
     const bool confirming = awaitingConfirmation(state, now);
-    if (!configs[i].mac[0] || (confirmationOnly && !confirming)) continue;
+    if (!configs[i].mac[0] || state.pending || state.busy ||
+        (confirmationOnly && !confirming) ||
+        (preserveFreshness && !confirming && !refreshBeforeSlowGroup(state, now))) continue;
     if (retry.matches(state)) {
       if (!retry.due(now)) continue;
     } else if (!refresh[i] && state.lastReadAttemptMs &&
@@ -174,7 +212,7 @@ inline int selectStationRead(const StationConfig* configs, const StationState* s
     if (confirming) return i;
     const uint32_t age = now - state.observedMs;
     // Reserve half the freshness window for radio delays and other stations.
-    if (state.reachable && state.observed >= 0 && age >= kMeasurementLifetimeMs / 2) {
+    if (refreshBeforeSlowGroup(state, now)) {
       if (age > oldest) { next = i; oldest = age; }
     } else if (next < 0) next = i;
   }
@@ -204,18 +242,34 @@ inline void finishRead(StationState& state, uint32_t generation, int observed,
   recordRead(state, observed, now, error);
   state.bleError = bleError;
 }
-inline void request(StationState& state, Target target, uint32_t now = 0) {
+inline void request(StationState& state, Target target, uint32_t now = 0, bool group = false) {
   // Alexa may address both the virtual group and its individual stations.
   // A duplicate of the active goal must not invalidate or repeat that work.
-  if (state.hasRequest && state.requested == target && (state.pending || state.busy)) return;
+  if (state.hasRequest && state.requested == target && (state.pending || state.busy)) {
+    if (state.pending && !group) state.groupCommand = false;
+    return;
+  }
   state.requested = target;
   state.hasRequest = true;
   state.requestedMs = now;
   state.pending = true;
+  state.groupCommand = group;
+  state.commandAttempt = 0;
   state.sent = false;
   state.commandConfirmed = false;
   state.error[0] = '\0';
   ++state.generation;
+}
+inline bool deferGroupCommandRetry(StationState& state, uint32_t generation, unsigned attempt,
+                                   uint32_t dueMs, bool recoverAddress) {
+  if (state.generation != generation || !state.groupCommand || attempt + 1 >= kCommandAttempts)
+    return false;
+  state.commandAttempt = attempt + 1;
+  state.commandRetryDueMs = dueMs;
+  state.commandRecoverAddress = recoverAddress;
+  state.busy = false;
+  state.pending = true;
+  return true;
 }
 // A result from an older command must not clear a newer pending request.
 inline void finish(StationState& state, uint32_t generation, bool sent,
@@ -226,6 +280,7 @@ inline void finish(StationState& state, uint32_t generation, bool sent,
   state.readFailures = observed >= 0 ? 0 : (sent ? 1 : 2);
   if (observed >= 0) { state.observed = observed; state.observedMs = now; }
   if (generation != state.generation) return;
+  state.commandAttempt = 0;
   state.sent = sent;
   state.commandConfirmed = sent && matchesTarget(state.requested, observed);
   if (sent) state.lastSentMs = now;

@@ -9,15 +9,15 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
  try{
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   let signedIn=false,installed=false,invalid=true,rootReads=0,reconnects=0,uploads=0,mutations=[];
-  let servedVersion='0.1.46';
+  let servedVersion='0.1.52';
   const stations=['on','unknown','sleep','standby'].map((observed,i)=>({id:i+1,name:'Station '+(i+1),mac:'02:00:00:00:00:0'+(i+1),configured:true,
    observed,observed_raw:[11,-1,0,2][i],reachable:i!==1,observed_ms:89000,command_status:'none',requested:null,pending:false,busy:false}));
-  const status={version:'0.1.46',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,alexa_started:true,
+  const status={version:'0.1.52',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,alexa_started:true,
    ip:'192.0.2.1',hostname:'lighthouse-bridge-a1b2c3',uptime_ms:90000,stations,discovered:[]};
   const account={setup_ssid:'Lighthouse-Bridge-Setup-A1B2C3',password_required:false,api_key:'1234567890abcdef12345678',hostname:'lighthouse-bridge-a1b2c3',alexa_protocol:'matter',matter_ready:true};
   await page.route('http://bridge.test/**',async route=>{
    const r=route.request(),uri=new URL(r.url()).pathname;
-   if(uri==='/'){rootReads++;return route.fulfill({contentType:'text/html',body:html.replaceAll('0.1.46',servedVersion)});}
+   if(uri==='/'){rootReads++;return route.fulfill({contentType:'text/html',body:html.replaceAll('0.1.52',servedVersion)});}
    if(r.method()==='POST')mutations.push(uri);
    if(uri==='/api/login'&&r.method()==='GET')return route.fulfill({json:{username_enabled:false,version:servedVersion}});
     if(uri==='/api/login'){signedIn=true;return route.fulfill({json:{password_required:false}});}
@@ -57,19 +57,56 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
    return route.fulfill({status:404,json:{error:'NOT_FOUND'}});
   });
   await page.goto('http://bridge.test/');
+  assert.equal(await page.locator('#device-address').textContent(),'ESP-WROOM-32 / ESP-32S');
+  assert.equal(await page.locator('footer').getByText('Valve Lighthouse V2').count(),0);
+  for(const width of [1280,390,320]){
+   await page.setViewportSize({width,height:1100});
+   const signIn=await page.locator('#connection').boundingBox();
+   const picker=await page.getByRole('combobox',{name:'Language'}).boundingBox();
+   const header=await page.locator('header').boundingBox();
+   assert.ok(picker.x>signIn.x+signIn.width);
+   assert.equal(picker.y,signIn.y);
+   assert.equal(picker.height,signIn.height);
+   assert.equal(picker.x+picker.width,header.x+header.width);
+   const password=await page.locator('#login-password').boundingBox();
+   const submit=page.getByRole('button',{name:'Sign in',exact:true});
+   const submitBox=await submit.boundingBox();
+   assert.ok(submitBox.x>password.x+password.width);
+   assert.equal(submitBox.y,password.y);
+   assert.equal(submitBox.height,password.height);
+   assert.equal(await submit.locator('[aria-hidden=true]').textContent(),'➜');
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  }
+  const languagePicker=page.locator('#language');
+  await languagePicker.hover();
+  assert.equal(await languagePicker.evaluate(n=>getComputedStyle(n).color),'rgb(237, 245, 239)');
+  await languagePicker.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert.deepEqual(await languagePicker.evaluate(n=>{
+   const style=getComputedStyle(n);
+   return [n.matches(':focus-visible'),style.outlineStyle,style.color];
+  }),[true,'none','rgb(237, 245, 239)']);
+  await languagePicker.selectOption('de');
+  assert.equal(await page.locator('html').getAttribute('lang'),'de');
+  await page.locator('#language').selectOption('en');
   await page.locator('#login-password').fill('synthetic password');await page.locator('#login-form button').click();
   await page.waitForFunction(()=>document.getElementById('state-1')?.textContent==='ON');
+  assert.equal(await page.locator('#device-address').textContent(),'192.0.2.1 · lighthouse-bridge-a1b2c3.local');
+  assert.equal(await page.locator('#language').isHidden(),true);
   const expected={on:['rgb(194, 247, 140)','rgb(44, 59, 53)'],unknown:['rgb(198, 205, 212)','rgb(52, 60, 67)'],
    sleep:['rgb(141, 210, 255)','rgb(22, 57, 81)'],standby:['rgb(255, 190, 120)','rgb(73, 51, 30)']};
   for(const width of [1280,390,320])for(const language of ['en','de']){
-   await page.setViewportSize({width,height:1100});await page.locator('#language').selectOption(language);
+   await page.setViewportSize({width,height:1100});await page.evaluate(value=>setLanguage(value,true),language);
    const layout=await page.evaluate(()=>{
     const badge=document.getElementById('connection').getBoundingClientRect();
     const brand=document.querySelector('.brand').getBoundingClientRect();
-    return {right:badge.right,left:badge.left,brandRight:brand.right,top:badge.top,brandTop:brand.top,brandBottom:brand.bottom,brandWidth:brand.width,groupWidth:document.querySelector('.header-brand').getBoundingClientRect().width,font:getComputedStyle(document.querySelector('.brand')).fontSize,overflow:document.documentElement.scrollWidth>innerWidth};
+    const header=document.querySelector('header').getBoundingClientRect();
+    const logout=document.getElementById('logout').getBoundingClientRect();
+    return {left:badge.left,brandRight:brand.right,top:badge.top,brandBottom:brand.bottom,logoutRight:logout.right,headerRight:header.right,overflow:document.documentElement.scrollWidth>innerWidth};
    });
    assert.ok(layout.left>=layout.brandRight,'connection status must be right of Lighthouse Bridge at '+width+' / '+language+' '+JSON.stringify(layout));
    assert.ok(layout.top<layout.brandBottom,'status and brand must share a header row');
+   assert.equal(layout.logoutRight,layout.headerRight,'logout must align to the right of the header');
    assert.equal(layout.overflow,false);
    for(let i=0;i<4;i++){
     const measured=await page.locator('#state-'+(i+1)).evaluate(n=>({state:n.dataset.state,fg:getComputedStyle(n).color,bg:getComputedStyle(n).backgroundColor,
@@ -116,8 +153,22 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   await page.setViewportSize({width:390,height:1100});
   await page.screenshot({path:path.join(root,'.pio/rs-0111-mobile.png'),fullPage:true});
   await page.locator('#ota-settings').evaluate(n=>n.open=true);
+  assert.equal(await page.locator('#ota-settings a[data-t=otaDownload]').getAttribute('href'),'https://traumlewis.github.io/Lighthouse-Bridge/');
+  assert.equal(await page.locator('#ota-file-empty').textContent(),'Keine Datei ausgewählt');
+  const chooser=page.waitForEvent('filechooser');
+  await page.locator('.ota-picker-action').click();
   const file=Buffer.alloc(68);file.write('LHBRIDGE-ESP32-OTA1');file.writeUInt32LE(4,24);
-  await page.locator('#ota-file').setInputFiles({name:'test.lhota',mimeType:'application/octet-stream',buffer:file});
+  const filename='lighthouse-bridge-c3-supermini-test-update.lhota';
+  await (await chooser).setFiles({name:filename,mimeType:'application/octet-stream',buffer:file});
+  assert.equal(await page.locator('#ota-file-name').textContent(),filename);
+  assert.equal(await page.locator('#ota-file-empty').isHidden(),true);
+  await page.evaluate(value=>setLanguage(value,true),'en');
+  assert.equal(await page.locator('.ota-picker-action').textContent(),'Choose file');
+  assert.equal(await page.locator('#ota-file-name').textContent(),filename);
+  await page.evaluate(value=>setLanguage(value,true),'de');
+  await page.setViewportSize({width:320,height:1100});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.equal(uploads,0);
   await page.locator('#ota-update').click();
   await page.waitForFunction(()=>!otaBusy&&document.getElementById('ota-status').textContent.includes('beschädigt'));
   await page.waitForTimeout(2200);assert.equal(rootReads,1,'a rejected image must not reload the page');assert.equal(uploads,1);
