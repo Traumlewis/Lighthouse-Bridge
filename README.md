@@ -7,7 +7,7 @@ Rust rs-matter stack and presents each station as an individual Matter light.
 [**Open the WebFlasher →**](https://traumlewis.github.io/Lighthouse-Bridge/) ·
 [Setup guide](docs/WEBFLASHER.md) · [Version history](VERSION.md)
 
-<a href="https://traumlewis.github.io/Lighthouse-Bridge/"><img src="docs/webflasher-preview.png" width="760" alt="Lighthouse Bridge WebFlasher showing board selection, firmware downloads and USB setup"></a>
+<img src="docs/dashboard-preview.png" width="760" alt="Lighthouse Bridge web dashboard showing two base stations, group controls and settings">
 
 ## Install and set up
 
