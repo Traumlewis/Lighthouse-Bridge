@@ -154,6 +154,11 @@ change. Keep current facts. User instructions win.
   manifests, chip headers, partition tables, USB and OTA images, checksums
   and source ZIPs passed. Live EN/DE checks at 1040, 390 and 320 px verified
   the version badge, C3 downloads, consent and trademark notice.
+  Actions run 47560874767 published 0.1.53 from 320c7a8. All seven live
+  manifests, chip headers, partition tables, USB and OTA images, checksums
+  and source ZIPs passed. Live EN/DE checks at 1040, 390 and 320 px verified
+  ESP32-KEY selection, downloads and consent. The published ESP32-KEY app
+  uses 1,951,744 bytes. Physical ESP32-KEY installation remains unverified.
 - Release 0.1.30 adds the two XIAO profiles and is published from commit
   663a438 (Actions run 45163198385). All six live manifest, chip, flash,
   partition, OTA, checksum and ZIP checks passed. Live EN/DE board selection
