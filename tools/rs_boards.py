@@ -2,6 +2,10 @@
 BOARDS = {
     'esp32': dict(label='ESP-WROOM-32 / ESP-32S', family='ESP32', chip=0, boot=0x1000,
                   target='xtensa-esp32-none-elf', arduino='esp32', options=''),
+    'esp32-key': dict(label='ESP32-KEY (wuxx)', family='ESP32', chip=0, boot=0x1000,
+                      target='xtensa-esp32-none-elf', arduino='esp32',
+                      options=',FlashMode=dio,FlashFreq=40,FlashSize=4M,PSRAM=disabled',
+                      define='ARDUINO_WUXX_ESP32_KEY'),
     'weact-c3': dict(label='WeAct ESP32-C3FH4', family='ESP32-C3', chip=5, boot=0,
                      target='riscv32imc-unknown-none-elf', arduino='esp32c3', options=',CDCOnBoot=cdc,FlashMode=dio,FlashSize=4M'),
     'c3-supermini': dict(label='ESP32 C3 SuperMini', family='ESP32-C3', chip=5, boot=0,

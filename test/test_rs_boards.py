@@ -10,7 +10,7 @@ from rs_matter_link import validate_cache_safe_symbols
 
 class BoardTests(unittest.TestCase):
  def test_profiles_and_complete_layout(self):
-  self.assertEqual(set(BOARDS),{'esp32','weact-c3','c3-supermini','s3-supermini','xiao-c3','xiao-s3'})
+  self.assertEqual(set(BOARDS),{'esp32','esp32-key','weact-c3','c3-supermini','s3-supermini','xiao-c3','xiao-s3'})
   folder=ROOT/'dist'
   table=(folder/'rs-matter/lighthouse-rs-matter-partitions.bin').read_bytes()
   for name,board in BOARDS.items():

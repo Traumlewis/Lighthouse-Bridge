@@ -1,5 +1,12 @@
 # Version history
 
+## wuxx ESP32-KEY profile — LH-Bridge 0.1.53
+
+- Add USB installation and Wi-Fi update packages for the wuxx ESP32-KEY
+  with ESP32-PICO-D4 and 4 MB flash.
+- Show the board label on sign-in and explain that the board has no
+  exposed GPIO button inputs.
+
 ## Dashboard and group controls — LH-Bridge 0.1.52
 
 - Confirm reachable stations first during group power commands and allow

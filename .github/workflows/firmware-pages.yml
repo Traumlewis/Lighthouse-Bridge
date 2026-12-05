@@ -90,6 +90,7 @@ jobs:
         run: |
           . .tools/rs-export.sh
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py
+          CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board esp32-key
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board weact-c3
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board c3-supermini
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board s3-supermini
@@ -107,6 +108,8 @@ jobs:
           done
           g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_ESP32S3 -DARDUINO_XIAO_ESP32S3 -I include test/test_ota_targets.cpp -o /tmp/lighthouse-xiao-ota
           /tmp/lighthouse-xiao-ota
+          g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_ESP32 -DARDUINO_WUXX_ESP32_KEY -I include test/test_gpio_buttons.cpp -o /tmp/lighthouse-esp32-key-gpio
+          /tmp/lighthouse-esp32-key-gpio
           CARGO_BUILD_JOBS=2 cargo +esp test --locked --manifest-path firmware/rust/Cargo.toml
           CARGO_BUILD_JOBS=2 cargo +esp test --locked --release --manifest-path firmware/rust/Cargo.toml
           g++ -std=c++11 -Wall -Wextra -Werror -I include -I "$HOME/Arduino/libraries/ArduinoJson/src" test/test_rs_matter.cpp -o /tmp/lighthouse-rs-matter-test

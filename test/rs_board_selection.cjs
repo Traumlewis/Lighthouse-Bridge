@@ -5,6 +5,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  const root=path.resolve('_site');await page.route('https://flasher.test/Lighthouse-Bridge/**',route=>{
  const relative=new URL(route.request().url()).pathname.slice('/Lighthouse-Bridge/'.length),file=path.join(root,relative||'index.html');
  if(!file.startsWith(root+path.sep)||!fs.existsSync(file))return route.fulfill({status:404});
+ if(unsafe&&relative==='rs-matter-esp32-key-manifest.json'){const m=JSON.parse(fs.readFileSync(file));m.builds[0].parts[0].offset=0;return route.fulfill({json:m});}
  if(unsafe&&relative==='rs-matter-c3-supermini-manifest.json'){const m=JSON.parse(fs.readFileSync(file));m.builds[0].chipFamily='ESP32';return route.fulfill({json:m});}
  if(unsafe&&relative==='rs-matter-xiao-s3-manifest.json')return route.fulfill({json:JSON.parse(fs.readFileSync(path.join(root,'rs-matter-s3-supermini-manifest.json')))});
  const type=/\.m?js$/.test(file)?'application/javascript':file.endsWith('.json')?'application/json':file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':'application/octet-stream';return route.fulfill({contentType:type,body:fs.readFileSync(file)});
@@ -23,7 +24,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  }
  await page.setViewportSize({width:390,height:1000});
- const boards=['esp32','weact-c3','c3-supermini','s3-supermini','xiao-c3','xiao-s3'];
+ const boards=['esp32','esp32-key','weact-c3','c3-supermini','s3-supermini','xiao-c3','xiao-s3'];
  assert.deepEqual(await page.locator('#rs-board option').evaluateAll(options=>options.map(option=>option.value)),boards);
  for(const board of boards){
  await page.locator('#rs-board').selectOption(board);await page.waitForFunction(()=>!document.querySelector('#matter-download').hidden);
@@ -36,7 +37,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  await page.locator('#matter-confirm').check();await page.waitForFunction(()=>!document.querySelector('#matter-install').disabled);
  }
  unsafe=true;
- for(const board of ['c3-supermini','xiao-s3']){
+ for(const board of ['esp32-key','c3-supermini','xiao-s3']){
   await page.locator('#rs-board').selectOption(board);
   await page.waitForFunction(()=>document.querySelector('#matter-load').classList.contains('error'));
   assert.equal(await version.isHidden(),true);
@@ -44,5 +45,5 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
   assert.equal(await page.locator('#matter-ota').isHidden(),true);
  }
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);await page.close();
- }console.log('WebFlasher board selection passed: six exact manifests/downloads, consent reset, wrong chip and wrong S3 board rejected, EN/DE mobile.');
+ }console.log('WebFlasher board selection passed: seven manifests/downloads, consent reset, wrong offset, chip and S3 board rejected, EN/DE mobile.');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

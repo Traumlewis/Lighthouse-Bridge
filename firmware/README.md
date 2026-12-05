@@ -18,10 +18,11 @@ python -m pip install -r tools/requirements-matter-build.txt
 ```
 
 From the source root, build the profiles you need. The default is the classic
-ESP32. Build all six before assembling Pages.
+ESP32. Build all seven before assembling Pages.
 
 ```sh
 python tools/build_rs_matter.py --board esp32
+python tools/build_rs_matter.py --board esp32-key
 python tools/build_rs_matter.py --board weact-c3
 python tools/build_rs_matter.py --board c3-supermini
 python tools/build_rs_matter.py --board s3-supermini

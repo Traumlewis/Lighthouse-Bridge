@@ -9,6 +9,7 @@ The two actions can be swapped. Saving does not switch any station.
 | WebFlasher choice | Example button GPIOs | Flash / PSRAM profile | USB bootloader offset |
 | --- | --- | --- | --- |
 | ESP-WROOM-32 / ESP-32S | 25 and 26 | 4 MB / disabled | 0x1000 |
+| ESP32-KEY (wuxx) | — | 4 MB / none | 0x1000 |
 | WeAct ESP32-C3FH4 | 3 and 4 | 4 MB / none | 0x0000 |
 | ESP32 C3 SuperMini | 3 and 4 | 4 MB / none | 0x0000 |
 | ESP32 S3 SuperMini | 4 and 5 | 4 MB / 2 MB QSPI | 0x0000 |
@@ -19,6 +20,12 @@ Use GPIO numbers, not physical header positions. Verify the labels and exposed
 pins of your exact board. The supported selection excludes boot straps, flash,
 PSRAM, USB, serial and common LED conflicts. BOOT still opens setup after a
 five-second hold; it is GPIO9 on C3 and GPIO0 on ESP32/S3, and cannot be assigned.
+
+The [wuxx ESP32-KEY](https://github.com/wuxx/esp32-key) profile targets the
+ESP32-PICO-D4 revision with 4 MB flash. Its CH343P USB-to-serial bridge controls
+GPIO0 and reset for flashing. The board does not expose GPIO button inputs.
+Use the dashboard to reopen Wi-Fi setup. GPIO actions and Remote Mode are
+unavailable on this profile. Hardware verification is pending.
 
 Presses are debounced for 40 ms and never repeat while held. Booting or saving
 with a button pressed does not send power: release it before the next press.

@@ -50,7 +50,7 @@ Use firmware from the project WebFlasher. Keep power connected until it restarts
 ## Build
 
 See [firmware build instructions](firmware/README.md) for pinned dependencies,
-the six build commands, and local checks. GitHub Actions builds all six profiles
+the seven build commands, and local checks. GitHub Actions builds all seven profiles
 and deploys the verified files to the same WebFlasher.
 
 ## License

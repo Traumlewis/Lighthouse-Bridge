@@ -13,7 +13,7 @@ change. Keep current facts. User instructions win.
   factory reset and commissioning. Previous approvals cover only the specified
   actions, including the 0.1.29 OTA. Credentials do not grant standing approval.
   Read-only checks may proceed.
-- One firmware family, rs-matter, with six WebFlasher profiles. Classic
+- One firmware family, rs-matter, with seven WebFlasher profiles. Classic
   ESP-WROOM-32 / ESP-32S with at least 4 MB flash and CH340 USB-C is the owner’s
   board. Also build WeAct ESP32-C3FH4, C3 SuperMini, S3 SuperMini, and Seeed
   Studio XIAO ESP32-C3 and ESP32-S3. The SuperMini S3 uses 4 MB flash and 2 MB
@@ -23,6 +23,13 @@ change. Keep current facts. User instructions win.
   for exposed pins and USB CDC on boot. An owner C3 booted 0.1.30 on home Wi-Fi
   and discovered four stations, with severe heap pressure and truncated
   dashboard transfers. Full C3/S3 hardware verification is pending.
+  The wuxx ESP32-KEY profile targets the ESP32-PICO-D4 with 4 MB flash,
+  DIO at 40 MHz and CH343P USB serial. Both OTA slots use the existing
+  classic ESP32 layout. Keep its GPIO-button allowlist empty because the
+  board exposes no button inputs. All seven local packages and Pages
+  assembly passed. The ESP32-KEY image uses 1,951,984 of 1,966,080 app-slot
+  bytes. Browser checks verified board selection and rejected a wrong
+  bootloader offset. Hardware verification is pending.
 - The owner’s classic ESP32 runs 0.1.29 with four reachable stations and
   persistent Alexa Matter pairing. Owner-approved OTA from the observed
   0.1.28-rs-matter baseline succeeded with one upload. A live browser check
