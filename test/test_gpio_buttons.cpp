@@ -26,6 +26,11 @@ int main() {
 #elif defined(ARDUINO_XIAO_ESP32S3)
   assert(!buttonPinAllowed(3) && !buttonPinAllowed(10) && !buttonPinAllowed(21));
   assert(buttonPinAllowed(9) && remoteWakePin(9) && !buttonPinAllowed(43));
+#elif defined(ARDUINO_WAVESHARE_ESP32C3_ZERO)
+  assert(!buttonPinAllowed(10) && !remoteWakePin(10) && !buttonPinAllowed(20));
+#elif defined(ARDUINO_WAVESHARE_ESP32S3_ZERO)
+  assert(!buttonPinAllowed(21) && !remoteWakePin(21) && !buttonPinAllowed(43));
+  assert(buttonPinAllowed(18) && remoteWakePin(18));
 #endif
   bindings[0].pin=pin;bindings[0].action=ButtonAction::AllOn;
   bindings[1].pin=second;bindings[1].action=ButtonAction::AllOff;assert(validButtonBindings(bindings));

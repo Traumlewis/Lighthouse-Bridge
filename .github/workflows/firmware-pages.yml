@@ -96,6 +96,8 @@ jobs:
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board s3-supermini
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board xiao-c3
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board xiao-s3
+          CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board c3-zero
+          CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board s3-zero
           for target in ESP32 ESP32C3 ESP32S3; do
             g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_$target -I include test/test_gpio_buttons.cpp -o /tmp/lighthouse-gpio-$target
             /tmp/lighthouse-gpio-$target
@@ -105,6 +107,8 @@ jobs:
           for target in ESP32C3 ESP32S3; do
             g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_$target -DARDUINO_XIAO_$target -I include test/test_gpio_buttons.cpp -o /tmp/lighthouse-xiao-gpio-$target
             /tmp/lighthouse-xiao-gpio-$target
+            g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_$target -DARDUINO_WAVESHARE_${target}_ZERO -I include test/test_gpio_buttons.cpp -o /tmp/lighthouse-zero-gpio-$target
+            /tmp/lighthouse-zero-gpio-$target
           done
           g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_ESP32S3 -DARDUINO_XIAO_ESP32S3 -I include test/test_ota_targets.cpp -o /tmp/lighthouse-xiao-ota
           /tmp/lighthouse-xiao-ota

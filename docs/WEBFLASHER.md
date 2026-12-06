@@ -1,9 +1,13 @@
 # WebFlasher
 
 Open the [Lighthouse Bridge WebFlasher](https://traumlewis.github.io/Lighthouse-Bridge/)
-in Chrome or Edge on a computer. It offers the same rs-matter firmware for six
+in Chrome or Edge on a computer. It offers the same rs-matter firmware for nine
 board profiles. Select the exact board before installing or downloading a
 firmware package. Leave **Erase device** unchecked to keep settings.
+
+On the Waveshare ESP32-C3-Zero or ESP32-S3-Zero, hold BOOT and press RESET
+while connected over USB to enter download mode. The S3-Zero profile is for
+the 4 MB flash / 2 MB PSRAM version, including Zero-M with headers.
 
 The WebFlasher uses four USB segments at board-specific offsets. The partition
 table, both 1.875 MiB app slots and NVS addresses match across the profiles.

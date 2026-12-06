@@ -24,15 +24,19 @@ Rust rs-matter stack and presents each station as an individual Matter light.
 | WebFlasher profile | Flash and hardware |
 | --- | --- |
 | ESP-WROOM-32 / ESP-32S | 4 MB or more, including CH340 USB-C boards |
+| ESP32-KEY (wuxx) | ESP32-PICO-D4, 4 MB flash, CH343P USB serial |
 | WeAct ESP32-C3FH4 | 4 MB |
 | ESP32 C3 SuperMini | 4 MB |
 | ESP32 S3 SuperMini | 4 MB flash, 2 MB QSPI PSRAM |
 | Seeed Studio XIAO ESP32-C3 | 4 MB flash |
 | Seeed Studio XIAO ESP32-S3 | 8 MB flash, 8 MB OPI PSRAM |
+| Waveshare ESP32-C3-Zero / Zero-M | ESP32-C3FH4, 4 MB flash |
+| Waveshare ESP32-S3-Zero / Zero-M | ESP32-S3FH4R2, 4 MB flash, 2 MB QSPI PSRAM |
 
-The classic ESP32 was tested with four physical stations and Alexa. The C3 and
-S3 profiles have software build and packaging checks. Other Matter controllers
-are listed in the dashboard and have yet to be verified with this bridge.
+The classic ESP32 and C3 SuperMini were tested with four physical stations and
+Alexa. Both Waveshare Zero profiles have software build and packaging checks.
+Hardware testing on the Zero boards is pending. Other Matter controllers are
+listed in the dashboard and have yet to be verified with this bridge.
 
 ## Features
 
@@ -50,7 +54,7 @@ Use firmware from the project WebFlasher. Keep power connected until it restarts
 ## Build
 
 See [firmware build instructions](firmware/README.md) for pinned dependencies,
-the seven build commands, and local checks. GitHub Actions builds all seven profiles
+the nine build commands, and local checks. GitHub Actions builds all nine profiles
 and deploys the verified files to the same WebFlasher.
 
 ## License

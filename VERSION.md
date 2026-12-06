@@ -1,5 +1,11 @@
 # Version history
 
+## Waveshare Zero profiles — LH-Bridge 0.1.54
+
+- Add USB installation and Wi-Fi update packages for the ESP32-C3-Zero and
+  the 4 MB flash / 2 MB PSRAM ESP32-S3-Zero, including Zero-M models.
+- Reserve the onboard RGB LED pins when configuring GPIO buttons and Remote Mode.
+
 ## wuxx ESP32-KEY profile — LH-Bridge 0.1.53
 
 - Add USB installation and Wi-Fi update packages for the wuxx ESP32-KEY

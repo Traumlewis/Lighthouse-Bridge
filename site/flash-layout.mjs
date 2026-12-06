@@ -6,6 +6,8 @@ export const boardFamilies = Object.freeze({
   's3-supermini': 'ESP32-S3',
   'xiao-c3': 'ESP32-C3',
   'xiao-s3': 'ESP32-S3',
+  'c3-zero': 'ESP32-C3',
+  's3-zero': 'ESP32-S3',
 });
 
 export function validRsMatterParts(parts, board='esp32') {

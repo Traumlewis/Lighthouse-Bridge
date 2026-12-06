@@ -15,6 +15,8 @@ The two actions can be swapped. Saving does not switch any station.
 | ESP32 S3 SuperMini | 4 and 5 | 4 MB / 2 MB QSPI | 0x0000 |
 | Seeed Studio XIAO ESP32-C3 | 3 (D1) and 4 (D2) | 4 MB / none | 0x0000 |
 | Seeed Studio XIAO ESP32-S3 | 4 (D3) and 5 (D4) | 8 MB / 8 MB OPI | 0x0000 |
+| Waveshare ESP32-C3-Zero | 3 and 4 | 4 MB / none | 0x0000 |
+| Waveshare ESP32-S3-Zero | 4 and 5 | 4 MB / 2 MB QSPI | 0x0000 |
 
 Use GPIO numbers, not physical header positions. Verify the labels and exposed
 pins of your exact board. The supported selection excludes boot straps, flash,
@@ -26,6 +28,13 @@ ESP32-PICO-D4 revision with 4 MB flash. Its CH343P USB-to-serial bridge controls
 GPIO0 and reset for flashing. The board does not expose GPIO button inputs.
 Use the dashboard to reopen Wi-Fi setup. GPIO actions and Remote Mode are
 unavailable on this profile. Hardware verification is pending.
+
+The [Waveshare ESP32-C3-Zero](https://docs.waveshare.com/ESP32-C3-Zero)
+reserves GPIO10 for its RGB LED. The
+[Waveshare ESP32-S3-Zero](https://docs.waveshare.com/ESP32-S3-Zero) reserves
+GPIO21. Both profiles cover the corresponding Zero-M with headers.
+The S3 profile targets the 4 MB flash / 2 MB QSPI PSRAM model.
+Hardware verification on both Zero boards is pending.
 
 Presses are debounced for 40 ms and never repeat while held. Booting or saving
 with a button pressed does not send power: release it before the next press.
@@ -44,10 +53,9 @@ The XIAO profiles use the Arduino core's Seeed board definitions with USB
 serial enabled at boot. The [XIAO ESP32-C3](https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/)
 uses 4 MB flash. The standard [XIAO ESP32-S3](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/)
 uses 8 MB flash and 8 MB octal PSRAM. The S3 SuperMini uses 4 MB flash and 2 MB
-quad PSRAM. Use each board's own OTA package. Both S3 profiles check the image's
+quad PSRAM. Use each board's own OTA package. The S3 profiles check the image's
 flash size during OTA. The existing partition table uses the first 4 MB of
-flash on both boards. Internal allocation policy remains intact. Physical
-C3/S3 startup, USB, BLE, GPIO, OTA and Matter checks are pending.
+flash on all boards.
 
 Pin exclusions follow Espressif's [C3 GPIO reference](https://docs.espressif.com/projects/esp-idf/en/v4.4.4/esp32c3/api-reference/peripherals/gpio.html)
 and [S3 GPIO reference](https://docs.espressif.com/projects/esp-idf/en/v4.4.3/esp32s3/api-reference/peripherals/gpio.html).
@@ -66,6 +74,8 @@ The dashboard lists the available wake pins for the selected firmware:
 | ESP32 S3 SuperMini | 1, 2, 4–18, 21 |
 | Seeed Studio XIAO ESP32-C3 | 3, 4, 5 |
 | Seeed Studio XIAO ESP32-S3 | 1, 2, 4–9 |
+| Waveshare ESP32-C3-Zero | 0, 1, 3, 4, 5 |
+| Waveshare ESP32-S3-Zero | 1, 2, 4–18 |
 
 In **GPIO buttons & Remote Mode**, confirm **Activate Remote Mode**. The bridge
 reboots and sleeps. A single button wakes it. Release the button to run its

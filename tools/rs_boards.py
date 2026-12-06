@@ -19,4 +19,12 @@ BOARDS = {
                     target='xtensa-esp32s3-none-elf', arduino='XIAO_ESP32S3',
                     partition='default_8MB', flash_mib=8, psram_type='opi',
                     options=',USBMode=hwcdc,CDCOnBoot=default,FlashMode=qio,FlashSize=8M,PSRAM=opi'),
+    'c3-zero': dict(label='Waveshare ESP32-C3-Zero', family='ESP32-C3', chip=5, boot=0,
+                    target='riscv32imc-unknown-none-elf', arduino='esp32c3',
+                    options=',CDCOnBoot=cdc,FlashMode=dio,FlashSize=4M',
+                    define='ARDUINO_WAVESHARE_ESP32C3_ZERO'),
+    's3-zero': dict(label='Waveshare ESP32-S3-Zero (4 MB flash / 2 MB PSRAM)', family='ESP32-S3', chip=9, boot=0,
+                    target='xtensa-esp32s3-none-elf', arduino='esp32s3', psram_type='qspi',
+                    options=',USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=dio,FlashSize=4M,PSRAM=enabled',
+                    define='ARDUINO_WAVESHARE_ESP32S3_ZERO'),
 }
