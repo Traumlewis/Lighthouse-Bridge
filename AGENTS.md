@@ -165,6 +165,12 @@ change. Keep current facts. User instructions win.
   and source ZIPs passed. Live EN/DE checks at 1040, 390 and 320 px verified
   ESP32-KEY selection, downloads and consent. The published ESP32-KEY app
   uses 1,951,744 bytes. Physical ESP32-KEY installation remains unverified.
+  Actions run 47697427416 published 0.1.54 from 849d936. All nine local
+  and live manifests, chip headers, partition tables, USB and OTA images,
+  checksums and source ZIPs passed. Live EN/DE checks at 1040, 390 and
+  320 px verified both Waveshare Zero selections, downloads and consent.
+  The published C3-Zero and S3-Zero apps use 1,947,312 and 1,889,712 bytes
+  of their 1,966,080-byte slots. Physical installation remains unverified.
 - Release 0.1.30 adds the two XIAO profiles and is published from commit
   663a438 (Actions run 45163198385). All six live manifest, chip, flash,
   partition, OTA, checksum and ZIP checks passed. Live EN/DE board selection
