@@ -173,6 +173,9 @@ change. Keep current facts. User instructions win.
   320 px verified both Waveshare Zero selections, downloads and consent.
   The published C3-Zero and S3-Zero apps use 1,947,312 and 1,889,712 bytes
   of their 1,966,080-byte slots. Physical installation remains unverified.
+  Actions run 47748490367 published the board-label update from 9331975.
+  Live EN/DE checks at 320, 390 and 1040 px passed for all nine profiles.
+  All live 0.1.54 packages passed artifact verification after the rebuild.
 - Release 0.1.30 adds the two XIAO profiles and is published from commit
   663a438 (Actions run 45163198385). All six live manifest, chip, flash,
   partition, OTA, checksum and ZIP checks passed. Live EN/DE board selection
