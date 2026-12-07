@@ -9,6 +9,7 @@ const generated=fs.readFileSync(path.join(root,generatedPath),'utf8');
 const compressed=Buffer.from(generated.split('{')[1].split('}')[0].split(',').map(Number));
 const html=zlib.gunzipSync(compressed).toString();
 assert.ok(html.includes('>LH-Bridge '+version+'</button>'));
+assert.ok(html.includes(fs.readFileSync(path.join(root,'site/lhb-logo.svg'),'utf8').trim()));
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try{

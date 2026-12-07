@@ -7,11 +7,12 @@ function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try {
   const rsSource=fs.readFileSync('include/rs_wifi_portal.h','utf8');
+  const logo=fs.readFileSync('site/lhb-logo.svg','utf8').trim();
   const rsHead=rsSource.match(/R"LHHEAD\(([\s\S]*?)\)LHHEAD"/)[1];
-  const rsRoot=rsSource.match(/R"LHPAGE\(([\s\S]*?)\)LHPAGE"/)[1].replace('%PORTAL_HEAD%',rsHead).replace('%SSID%','Lighthouse-Setup-EXAMPLE');
+  const rsRoot=rsSource.match(/R"LHPAGE\(([\s\S]*?)\)LHPAGE"/)[1].replace('%PORTAL_HEAD%',rsHead).replace('%PORTAL_LOGO%',logo).replace('%SSID%','Lighthouse-Setup-EXAMPLE');
   const localSource=fs.readFileSync('include/local_wifi_page.h','utf8');
   const confirm=localSource.match(/R"LHLOCAL\(([\s\S]*?)\)LHLOCAL"/)[1].replace('%PORTAL_HEAD%',rsHead).replace('%TOKEN%','synthetic-token');
-  const saved=localSource.match(/R"LHSAVED\(([\s\S]*?)\)LHSAVED"/)[1].replace('%PORTAL_HEAD%',rsHead);
+  const saved=localSource.match(/R"LHSAVED\(([\s\S]*?)\)LHSAVED"/)[1].replace('%PORTAL_HEAD%',rsHead).replace('%PORTAL_LOGO%',logo);
   const context=await browser.newContext();const portal=await context.newPage(),errors=[],requests=[];
   portal.on('pageerror',e=>errors.push(e.message));
   await portal.addInitScript(()=>{const original=setTimeout;window.setTimeout=(fn,ms,...args)=>ms===5000?0:original(fn,ms,...args);});
@@ -19,6 +20,7 @@ function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(
   for(const lang of ['en','de'])for(const width of [1280,390,320]){
    await portal.setViewportSize({width,height:1000});await portal.goto('http://portal.test/');await portal.locator('#portal-language').selectOption(lang);
    assert.equal(await portal.locator('html').getAttribute('lang'),lang);assert.equal(await portal.locator('#setup-ssid').textContent(),'Lighthouse-Setup-EXAMPLE');
+   assert.equal(await portal.locator('.portal-mark svg').getAttribute('viewBox'),'0 0 47 47');
    assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    const gaps=await portal.locator('.mode-card').evaluateAll(nodes=>nodes[1].getBoundingClientRect().top-nodes[0].getBoundingClientRect().bottom);
    assert.ok(gaps>=12,'mode cards must have a visible gap');

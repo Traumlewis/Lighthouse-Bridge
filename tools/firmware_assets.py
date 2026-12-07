@@ -7,6 +7,7 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_LIMIT = 0x1e0000
+LOGO_SOURCE = 'site/lhb-logo.svg'
 
 
 def validate_segments(segments, chip_id=0, boot_offset=0x1000, flash_mib=4):
@@ -39,11 +40,18 @@ def validate_segments(segments, chip_id=0, boot_offset=0x1000, flash_mib=4):
         raise ValueError('Firmware must keep the existing complete partition layout')
 
 
+def dashboard_html(version, board_label):
+    logo = (ROOT / LOGO_SOURCE).read_text().strip()
+    html = (ROOT / 'src/dashboard.html').read_text()
+    return (html.replace('@FIRMWARE_VERSION@', version)
+                .replace('@BOARD_LABEL@', escape(board_label))
+                .replace('@LHB_LOGO@', logo))
+
+
 def render_dashboard(version, board_label, html_path):
     from zopfli.gzip import compress
 
-    html = (ROOT / 'src/dashboard.html').read_text()
-    html = html.replace('@FIRMWARE_VERSION@', version).replace('@BOARD_LABEL@', escape(board_label))
+    html = dashboard_html(version, board_label)
     html_path.write_text(html)
     compressed = compress(html.encode(), numiterations=15)
     if gzip.decompress(compressed) != html.encode():
@@ -54,4 +62,7 @@ def render_dashboard(version, board_label, html_path):
         + ','.join(str(byte) for byte in compressed)
         + '};\n'
         + f'const char WEB_UI_ETAG[] = "\\"{etag}\\"";\n'
+        + 'constexpr char kLhbLogoSvg[] = R"LHLOGO('
+        + (ROOT / LOGO_SOURCE).read_text().strip()
+        + ')LHLOGO";\n'
     )

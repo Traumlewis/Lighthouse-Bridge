@@ -10,14 +10,14 @@ import subprocess
 from tempfile import TemporaryDirectory
 import zipfile
 from ota_package import package
-from firmware_assets import APP_LIMIT, ROOT, render_dashboard, validate_segments
+from firmware_assets import APP_LIMIT, LOGO_SOURCE, ROOT, render_dashboard, validate_segments
 from rs_boards import BOARDS
 from rs_matter_link import (
     validate_cache_safe_symbols, validate_diagnostics_symbols, validate_wifi_manager_portal,
     validate_wifi_wrapper,
 )
 
-VERSION = '0.1.54'
+VERSION = '0.1.55'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -30,6 +30,7 @@ SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
 BUILD_SOURCES = (
     'tools/build_rs_matter.py', 'tools/firmware_assets.py', 'tools/ota_package.py',
     'tools/rs_matter_link.py', 'tools/rs_boards.py', 'tools/requirements-matter-build.txt',
+    LOGO_SOURCE,
 )
 
 

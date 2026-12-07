@@ -1364,6 +1364,7 @@ void setup() {
       if (!wifiManager.beginCustomRoot()) return;
       String page = kRsWifiPortalPage;
       page.replace("%PORTAL_HEAD%",kRsWifiPortalHead);
+      page.replace("%PORTAL_LOGO%",kLhbLogoSvg);
       String name = apName; name.replace("&","&amp;"); name.replace("<","&lt;"); name.replace(">","&gt;");
       page.replace("%SSID%",name);
       wifiManager.server->sendHeader("Cache-Control","no-store");
@@ -1391,6 +1392,7 @@ void setup() {
       portalModeToken = ""; // Consume the choice once; restart happens outside the handler.
       portal.sendHeader("Cache-Control","no-store");
       String page = kLocalWifiSaved; page.replace("%PORTAL_HEAD%",kRsWifiPortalHead);
+      page.replace("%PORTAL_LOGO%",kLhbLogoSvg);
       portal.send(200,"text/html; charset=utf-8",page);
       restartAt = millis(); restartPending = true;
     });

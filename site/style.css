@@ -64,9 +64,7 @@ a:hover { color: var(--text); }
   height: 34px;
   border-radius: 10px;
   background: var(--accent);
-  color: var(--ink);
-  font-size: 21px;
-  line-height: 1;
+  flex-shrink: 0;
 }
 
 .header-actions { gap: 14px; }

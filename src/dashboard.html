@@ -14,6 +14,7 @@
 .header-brand{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
 .header-brand .brand{display:flex;align-items:center;min-width:0;white-space:nowrap}
 .header-brand .mark{flex-shrink:0}
+.mark svg{display:block;width:28px;height:28px}
 .header-status{--status-height:32px;display:flex;align-items:center;gap:8px;flex-shrink:0}
 .header-status .pill{box-sizing:border-box;display:grid;place-items:center;height:var(--status-height);padding-block:0;font-size:12px;white-space:nowrap}
 #logout{flex:none;width:var(--status-height);padding-inline:0;border-radius:50%;color:var(--muted)}
@@ -66,7 +67,7 @@ main:has(> #login-panel[hidden]) #language-picker{display:none}
 </style></head><body><main>
 <header>
   <div class="header-brand">
-    <div class="brand"><span class="mark" aria-hidden="true">◈</span><span>Lighthouse Bridge</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">@LHB_LOGO@</span><span>Lighthouse Bridge</span></div>
     <div class="header-status">
       <span class="pill" id="connection" role="status">Sign in</span>
       <label id="language-picker"><span class="sr-only" data-t="language">Language</span><select id="language" class="pill"><option value="en">English</option><option value="de">Deutsch</option></select></label>

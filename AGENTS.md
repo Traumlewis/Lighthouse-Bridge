@@ -55,6 +55,9 @@ change. Keep current facts. User instructions win.
   embedded as gzip. Embed the selected board profile's label in the
   sign-in footer, including after logout. Once signed in, keep showing the
   network address in the footer. `include/` contains shared firmware headers.
+  Use the owner's logo in `site/lhb-logo.svg` for WebFlasher branding.
+  Embed the same SVG in the demo, device dashboard and custom Wi-Fi pages.
+  Include it in firmware source packages and the source fingerprint.
 - Use the shared settings action row for buttons in dashboard settings.
   Align it with the panel content, keep a 48 px minimum button height,
   and stack grouped actions on screens up to 360 px wide. Keep the

@@ -1,5 +1,10 @@
 # Version history
 
+## Lighthouse Bridge logo — LH-Bridge 0.1.55
+
+- Replace the diamond icon with the new Lighthouse Bridge logo in the
+  WebFlasher, dashboard, demo and custom Wi-Fi setup pages.
+
 ## Waveshare Zero profiles — LH-Bridge 0.1.54
 
 - Add USB installation and Wi-Fi update packages for the ESP32-C3-Zero and

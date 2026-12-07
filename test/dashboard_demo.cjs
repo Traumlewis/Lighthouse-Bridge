@@ -32,9 +32,11 @@ const types = {'.css':'text/css', '.html':'text/html', '.js':'text/javascript',
         ([station, observed]) => document.getElementById('state-' + station)?.dataset.state === observed,
         [id, state]);
       await page.goto(base+'?lang='+lang);
+      assert.equal(await page.locator('.mark img').evaluate(image => image.complete && image.naturalWidth > 0),true);
       await page.locator('#dashboard-demo').click();
       assert.equal(page.url(),base+'demo/?lang='+lang);
       await waitState(1, 'on');
+      assert.equal(await page.locator('.mark svg').getAttribute('viewBox'),'0 0 47 47');
       await waitState(2, 'sleep');
       await waitState(3, 'booting');
       await waitState(4, 'unknown');

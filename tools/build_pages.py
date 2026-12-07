@@ -9,7 +9,7 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from build_rs_matter import BOARDS, ROOT, SEGMENTS, VERSION
-from firmware_assets import validate_segments
+from firmware_assets import dashboard_html, validate_segments
 from ota_package import unpack
 
 
@@ -68,8 +68,7 @@ def publish_board(output, board_id, board):
 
 
 def publish_demo(output):
-    dashboard = (ROOT / 'src/dashboard.html').read_text()
-    dashboard = dashboard.replace('@FIRMWARE_VERSION@', VERSION).replace('@BOARD_LABEL@', 'Demo')
+    dashboard = dashboard_html(VERSION, 'Demo')
     head = '''<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'">
 <link rel="stylesheet" href="demo.css?v=2">
 <script src="demo.js?v=2"></script>
