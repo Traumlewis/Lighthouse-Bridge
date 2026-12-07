@@ -164,6 +164,10 @@ change. Keep current facts. User instructions win.
   checks covered 1040, 390 and 320 px, group and individual power, scan,
   debug details, sample Matter code, and blocked network requests.
   All nine live 0.1.54 firmware packages passed artifact verification.
+  Actions run 47784830762 published the full demo settings from e8fd431.
+  Live EN/DE checks exercised station settings, GPIO, OTA simulation,
+  maintenance preview, sign-out and sign-in, and verified network isolation
+  at 1040, 390 and 320 px. Local checks also exercised restart and reset.
   Show the selected board's verified manifest version at the top right of
   the installation panel. Keep the localized Valve trademark notice in
   the WebFlasher footer and the English notice in the GitHub README.
