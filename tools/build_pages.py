@@ -67,11 +67,34 @@ def publish_board(output, board_id, board):
     return segments[1][1]
 
 
+def publish_demo(output):
+    dashboard = (ROOT / 'src/dashboard.html').read_text()
+    dashboard = dashboard.replace('@FIRMWARE_VERSION@', VERSION).replace('@BOARD_LABEL@', 'Demo')
+    head = '''<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="stylesheet" href="demo.css?v=1">
+<script src="demo.js?v=1"></script>
+'''
+    banner = '''<nav class="demo-banner">
+  <strong data-t="demoLabel">Demo · Simulated devices</strong>
+  <div class="demo-actions">
+    <button id="demo-debug" type="button" aria-pressed="false" data-t="demoDebug">Debug details</button>
+    <a id="demo-back" href="../" data-t="demoBack">Back to WebFlasher</a>
+  </div>
+</nav>
+'''
+    for marker, addition in (('<head>', head), ('<main>', banner)):
+        if dashboard.count(marker) != 1:
+            raise ValueError(f'Cannot insert dashboard demo at {marker}')
+        dashboard = dashboard.replace(marker, marker + addition)
+    (output / 'demo/index.html').write_text(dashboard)
+
+
 def build():
     verify_vendor()
     with TemporaryDirectory(prefix='.pages-', dir=ROOT) as workspace:
         output = Path(workspace) / 'site'
         shutil.copytree(ROOT / 'site', output)
+        publish_demo(output)
         partitions = [publish_board(output, board_id, board) for board_id, board in BOARDS.items()]
         if any(table != partitions[0] for table in partitions[1:]):
             raise ValueError('Board partition tables differ')

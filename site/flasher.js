@@ -1,4 +1,4 @@
-import { translations } from './translations.js?v=webflasher-4';
+import { translations } from './translations.js?v=webflasher-5';
 import { boardFamilies, validRsMatterParts } from './flash-layout.mjs?v=waveshare-zero';
 import { watchDeviceInfo, parseDeviceInfo } from './serial-info.mjs?v=local-mode-0.1.15';
 import { parseMatterInfo } from './matter-info.mjs?v=0.1.29';
@@ -55,6 +55,7 @@ function measurement(station) {
 function setLanguage(value, remember = false) {
   language = supported(value) ? value : 'en'; document.documentElement.lang = language; $('language').value = language;
   document.title = text('rs_matter_page_title');
+  $('dashboard-demo').href = `demo/?lang=${language}`;
   document.querySelector('meta[name="description"]').content = text('rs_matter_description');
   document.querySelectorAll('[data-i18n]').forEach(node => { node.innerHTML = text(node.dataset.i18n); });
   document.querySelectorAll('[data-i18n-aria-label]').forEach(node => node.setAttribute('aria-label',text(node.dataset.i18nAriaLabel)));

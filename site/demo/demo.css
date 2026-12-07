@@ -1,0 +1,19 @@
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 24px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--accent);
+  font-size: 14px;
+}
+.demo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.demo-actions a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); }
+#demo-debug { min-height: 44px; padding: 6px 10px; }
+#demo-debug[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#login-panel, #logout, #gpio-settings, #network-settings, #ota-settings, #danger-settings,
+#dashboard > details:has(#username-form), #config-form { display: none !important; }

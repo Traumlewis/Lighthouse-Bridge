@@ -155,6 +155,9 @@ change. Keep current facts. User instructions win.
   Keep English/German, safe consent gating, board selection and USB single ownership.
   Label WebFlasher choices with the board model and flash size, plus PSRAM
   size and type where applicable. List compatible Zero-M variants.
+  Link to the public dashboard demo from the WebFlasher hero. Assemble it
+  from the firmware dashboard at Pages build time. Keep demo state in
+  browser memory and block network requests from the demo document.
   Show the selected board's verified manifest version at the top right of
   the installation panel. Keep the localized Valve trademark notice in
   the WebFlasher footer and the English notice in the GitHub README.

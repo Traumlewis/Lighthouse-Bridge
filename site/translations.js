@@ -1,5 +1,6 @@
 export const translations = {
   "en": {
+    "dashboard_demo": "Try the dashboard",
     "trademark_notice": "Valve and Valve Index are trademarks of Valve Corporation. Lighthouse Bridge is an independent open-source project.",
     "matter_download": "Firmware and source (ZIP) ↓",
     "matter_pair_title": "Setup and pairing over USB",
@@ -59,6 +60,7 @@ export const translations = {
     "matter_standby": "Standby"
   },
   "de": {
+    "dashboard_demo": "Dashboard ausprobieren",
     "trademark_notice": "Valve und Valve Index sind Marken der Valve Corporation. Lighthouse Bridge ist ein unabhängiges Open-Source-Projekt.",
     "matter_download": "Firmware und Quellcode (ZIP) ↓",
     "matter_pair_title": "Einrichtung und Kopplung per USB",
