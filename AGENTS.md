@@ -158,6 +158,8 @@ change. Keep current facts. User instructions win.
   Link to the public dashboard demo from the WebFlasher hero. Assemble it
   from the firmware dashboard at Pages build time. Keep demo state in
   browser memory and block network requests from the demo document.
+  Show the station settings, GPIO, network, update, account and maintenance
+  panels in the demo. Treat update inputs and restart actions as simulations.
   Actions run 47776459588 published the demo from c8de188. Live EN/DE
   checks covered 1040, 390 and 320 px, group and individual power, scan,
   debug details, sample Matter code, and blocked network requests.

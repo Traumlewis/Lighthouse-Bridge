@@ -15,5 +15,3 @@
 .demo-actions a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); }
 #demo-debug { min-height: 44px; padding: 6px 10px; }
 #demo-debug[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-#login-panel, #logout, #gpio-settings, #network-settings, #ota-settings, #danger-settings,
-#dashboard > details:has(#username-form), #config-form { display: none !important; }

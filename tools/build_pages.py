@@ -71,8 +71,8 @@ def publish_demo(output):
     dashboard = (ROOT / 'src/dashboard.html').read_text()
     dashboard = dashboard.replace('@FIRMWARE_VERSION@', VERSION).replace('@BOARD_LABEL@', 'Demo')
     head = '''<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'">
-<link rel="stylesheet" href="demo.css?v=1">
-<script src="demo.js?v=1"></script>
+<link rel="stylesheet" href="demo.css?v=2">
+<script src="demo.js?v=2"></script>
 '''
     banner = '''<nav class="demo-banner">
   <strong data-t="demoLabel">Demo · Simulated devices</strong>

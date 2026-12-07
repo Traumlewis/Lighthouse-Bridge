@@ -40,7 +40,10 @@ const types = {'.css':'text/css', '.html':'text/html', '.js':'text/javascript',
       await waitState(4, 'unknown');
       assert.equal(await page.locator('#stations .card').count(),4);
       assert.equal(await page.locator('#login-panel').isVisible(),false);
-      assert.equal(await page.locator('#ota-settings').isVisible(),false);
+      for (const id of ['configuration', 'gpio-settings', 'network-settings', 'ota-settings', 'danger-settings']) {
+        assert.equal(await page.locator('#'+id+' summary').isVisible(),true);
+      }
+      assert.equal(await page.locator('[data-t="security"]').isVisible(),true);
 
       await page.locator('#all-sleep').click();
       await waitState(1, 'sleep');
@@ -61,6 +64,22 @@ const types = {'.css':'text/css', '.html':'text/html', '.js':'text/javascript',
       await page.locator('#scan').click();
       await page.locator('#scan-results li').first().waitFor();
       assert.equal(await page.locator('#scan-results li').count(),3);
+      await page.locator('#edit-name-1').fill('Demo Station 1');
+      await page.locator('#save').click();
+      await page.waitForFunction(() => document.getElementById('name-1').textContent === 'Demo Station 1');
+      await page.locator('#gpio-settings summary').click();
+      await page.locator('#gpio-pin-0').selectOption('27');
+      await page.locator('#gpio-form button').click();
+      await page.locator('#network-settings summary').click();
+      assert.match(await page.locator('#api-key').textContent(),/^0{23}1$/);
+      await page.locator('#ota-settings summary').click();
+      await page.locator('#ota-update').click();
+      await page.waitForFunction(() => document.getElementById('ota-progress').value === 100);
+      await page.locator('#danger-settings summary').click();
+      await page.locator('#factory-reset').click();
+      await page.locator('#reset-key').waitFor();
+      await page.locator('#reset-cancel').click();
+      assert.equal(await page.locator('#reset-preview').isVisible(),false);
       await page.locator('#matter-settings summary').click();
       await page.locator('#matter-open').click();
       await page.locator('#matter-code').waitFor();
@@ -77,11 +96,15 @@ const types = {'.css':'text/css', '.html':'text/html', '.js':'text/javascript',
       })),false);
       assert.deepEqual(backendRequests,[]);
       assert.deepEqual(errors,[]);
+      await page.locator('#logout').click();
+      await page.locator('#login-password').fill('demo');
+      await page.locator('#login-form button').click();
+      await page.locator('#dashboard').waitFor();
       await page.locator('#demo-back').click();
       assert.equal(page.url(),base+'?lang='+lang);
       await page.close();
     }
-    console.log('Dashboard demo passed EN/DE desktop and mobile, power states, discovery, debug, Matter and network isolation.');
+    console.log('Dashboard demo passed EN/DE desktop and mobile, power, debug, Matter, station settings, GPIO, OTA, maintenance, login and network isolation.');
   } finally {
     await browser.close();
   }
