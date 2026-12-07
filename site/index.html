@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Install Lighthouse Bridge for compatible Valve Lighthouse V2 base stations using the USB WebFlasher.">
   <title>Lighthouse Bridge · WebFlasher</title>
-  <link rel="stylesheet" href="style.css?v=webflasher-3">
-  <script type="module" src="flasher.js?v=webflasher-5"></script>
+  <link rel="stylesheet" href="style.css?v=webflasher-4">
+  <script type="module" src="flasher.js?v=webflasher-6"></script>
 </head>
 <body>
 <main>
@@ -42,17 +42,17 @@
       <div class="board-field">
         <label for="rs-board" data-i18n="rs_board">Board</label>
         <select id="rs-board" aria-describedby="board-help">
-          <option value="esp32">ESP-WROOM-32 / ESP-32S</option>
-          <option value="esp32-key">ESP32-KEY (wuxx)</option>
-          <option value="weact-c3">WeAct ESP32-C3FH4</option>
-          <option value="c3-supermini">ESP32 C3 SuperMini</option>
-          <option value="s3-supermini">ESP32 S3 SuperMini · 4 MB Flash / 2 MB PSRAM</option>
-          <option value="xiao-c3">Seeed Studio XIAO ESP32-C3</option>
-          <option value="xiao-s3">Seeed Studio XIAO ESP32-S3</option>
-          <option value="c3-zero">Waveshare ESP32-C3-Zero</option>
-          <option value="s3-zero">Waveshare ESP32-S3-Zero · 4 MB Flash / 2 MB PSRAM</option>
+          <option value="esp32">ESP-WROOM-32 / 32S (≥4 MB)</option>
+          <option value="esp32-key">ESP32-KEY (wuxx, 4 MB)</option>
+          <option value="weact-c3">WeAct ESP32-C3FH4 (4 MB)</option>
+          <option value="c3-supermini">ESP32 C3 SuperMini (4 MB)</option>
+          <option value="s3-supermini">S3 SuperMini (4/2 MB QSPI)</option>
+          <option value="xiao-c3">XIAO ESP32-C3 (4 MB)</option>
+          <option value="xiao-s3">XIAO ESP32-S3 (8/8 MB OPI)</option>
+          <option value="c3-zero">ESP32-C3-Zero(-M) (4 MB)</option>
+          <option value="s3-zero">S3-Zero(-M) (4/2 MB QSPI)</option>
         </select>
-        <p id="board-help" class="hint" data-i18n="rs_board_help">Choose the exact board. Hardware testing has covered ESP32 and ESP32 C3 SuperMini.</p>
+        <p id="board-help" class="hint" data-i18n="rs_board_help">Match the board name and memory. Sizes are listed as flash / PSRAM. Hardware testing has covered ESP32 and ESP32 C3 SuperMini.</p>
       </div>
 
       <label class="check">

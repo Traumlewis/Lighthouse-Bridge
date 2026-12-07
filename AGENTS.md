@@ -153,6 +153,8 @@ change. Keep current facts. User instructions win.
   The main-branch workflow builds, checks and deploys Pages. Verify live
   manifests, chip headers, partitions, OTA comparisons and hashes after deploy.
   Keep English/German, safe consent gating, board selection and USB single ownership.
+  Label WebFlasher choices with the board model and flash size, plus PSRAM
+  size and type where applicable. List compatible Zero-M variants.
   Show the selected board's verified manifest version at the top right of
   the installation panel. Keep the localized Valve trademark notice in
   the WebFlasher footer and the English notice in the GitHub README.
