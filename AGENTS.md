@@ -158,6 +158,10 @@ change. Keep current facts. User instructions win.
   Link to the public dashboard demo from the WebFlasher hero. Assemble it
   from the firmware dashboard at Pages build time. Keep demo state in
   browser memory and block network requests from the demo document.
+  Actions run 47776459588 published the demo from c8de188. Live EN/DE
+  checks covered 1040, 390 and 320 px, group and individual power, scan,
+  debug details, sample Matter code, and blocked network requests.
+  All nine live 0.1.54 firmware packages passed artifact verification.
   Show the selected board's verified manifest version at the top right of
   the installation panel. Keep the localized Valve trademark notice in
   the WebFlasher footer and the English notice in the GitHub README.
