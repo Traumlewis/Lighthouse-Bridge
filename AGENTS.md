@@ -58,6 +58,11 @@ change. Keep current facts. User instructions win.
   Use the owner's logo in `site/lhb-logo.svg` for WebFlasher branding.
   Embed the same SVG in the demo, device dashboard and custom Wi-Fi pages.
   Include it in firmware source packages and the source fingerprint.
+  Actions run 47856474655 published 0.1.55 from 18e330d. The logo rendered
+  on the live WebFlasher and demo, and in local dashboard and Wi-Fi setup
+  checks. All nine local and live packages passed artifact verification.
+  The published classic ESP32 app uses 1,965,360 of 1,966,080 slot bytes.
+  Physical firmware installation was not tested.
 - Use the shared settings action row for buttons in dashboard settings.
   Align it with the panel content, keep a 48 px minimum button height,
   and stack grouped actions on screens up to 360 px wide. Keep the
