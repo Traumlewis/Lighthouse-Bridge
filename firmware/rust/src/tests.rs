@@ -10,6 +10,7 @@ use rs_matter::dm::{
 static WRITES: AtomicU32 = AtomicU32::new(0);
 static LOCK_DEPTH: AtomicU32 = AtomicU32::new(0);
 static TRACE: std::sync::Mutex<std::vec::Vec<std::string::String>> = std::sync::Mutex::new(std::vec::Vec::new());
+static WINDOW_STATES: std::sync::Mutex<std::vec::Vec<bool>> = std::sync::Mutex::new(std::vec::Vec::new());
 static PATHS: std::sync::Mutex<std::vec::Vec<[u32; 4]>> = std::sync::Mutex::new(std::vec::Vec::new());
 static ENDPOINTS: std::sync::Mutex<std::vec::Vec<u32>> = std::sync::Mutex::new(std::vec::Vec::new());
 #[no_mangle]
@@ -30,8 +31,9 @@ unsafe extern "C" fn lh_rs_trace(_: u32, event: *const u8, event_len: usize, err
     TRACE.lock().unwrap().push(std::format!("{event}:{error}"));
 }
 #[no_mangle]
-extern "C" fn lh_rs_trace_state(_: u32, _: u32, _: u32, _: bool, _: bool) {
+extern "C" fn lh_rs_trace_state(_: u32, _: u32, _: u32, _: bool, open: bool) {
     assert_eq!(LOCK_DEPTH.load(Ordering::SeqCst), 0);
+    WINDOW_STATES.lock().unwrap().push(open);
 }
 #[no_mangle]
 extern "C" fn lh_rs_lock() -> u32 {
@@ -253,8 +255,11 @@ fn actual_rs_model_preserves_sparse_ids_and_never_writes_on_startup() {
         ));
     }
     assert!(!paired && open);
-    assert!(TRACE.lock().unwrap().iter().any(|line| line == "basic_window_opened:none"),
-        "real SDK events must reach the safe logger through runtime polling");
+    assert_eq!(WINDOW_STATES.lock().unwrap().last(), Some(&true));
+    if log::STATIC_MAX_LEVEL >= log::LevelFilter::Info {
+        assert!(TRACE.lock().unwrap().iter().any(|line| line == "basic_window_opened:none"),
+            "real SDK events must reach the safe logger through runtime polling");
+    }
     mdns_receive_checks();
     assert_ne!(platform::text(&code), "34970112332");
     CLOCK_US.fetch_add(901000000, Ordering::SeqCst);
@@ -273,6 +278,7 @@ fn actual_rs_model_preserves_sparse_ids_and_never_writes_on_startup() {
         !open && code[0] == 0,
         "expired window must not expose its code"
     );
+    assert_eq!(WINDOW_STATES.lock().unwrap().last(), Some(&false));
     assert!(!NVS.lock().unwrap().is_empty());
     assert_eq!(
         WRITES.load(Ordering::SeqCst),

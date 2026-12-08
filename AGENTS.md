@@ -158,6 +158,18 @@ change. Keep current facts. User instructions win.
   The owner reported the temporary return to 0.1.29 did not help and
   requested 0.1.36 as the active source and WebFlasher baseline again.
   Actions run 45290565133 republished the original 0.1.36 Pages artifact.
+- The 0.1.56 V1 trial limits classic ESP32 rs-matter release logs to warnings
+  and errors to fit both protocol paths in the existing slots. Preserve typed
+  Matter state, endpoint, transport and heap diagnostics.
+  All nine local builds passed USB and OTA packaging. Their bootloaders,
+  partition tables and boot-app0 match public 0.1.55. The classic build
+  uses 1,950,736 of 1,966,080 app-slot bytes. The local mixed V1/V2 browser
+  test and native protocol, migration, status and Matter checks passed.
+  The owner-authorized C3 SuperMini WLAN OTA from 0.1.52 succeeded on
+  the second upload, paced at 256 bytes. All 16 assignments and the
+  Matter fabric persisted, the four real stations reported reachable,
+  and the served dashboard includes the V1 BSID field. Physical switching
+  of a V1 station remains unverified.
 - `tools/build_pages.py` assembles a clean site with the supported boards and the
   vendored ESP Web Tools bundle. The project root is the main WebFlasher.
   Retire the old installer URLs. The default classic manifest is
@@ -234,6 +246,12 @@ change. Keep current facts. User instructions win.
   and power characteristic `00001525-1212-efde-1523-785feabcd124`.
   Use Random (1) addressing. ON is 0x01, OFF defaults to SLEEP 0x00 and
   may be configured per station as STANDBY 0x02. Validate unique MACs/names.
+- The V1 trial uses the same worker for discovery and power, with an
+  optional validated eight-digit BSID and saved V1 address type. Missing
+  BSID fields in stored configurations identify V2. V1 supports On and
+  Sleep. Read the echoed command separately from the reported V2 power
+  measurement. Keep V1 out of Matter until its controller behavior is
+  tested. Preserve existing V2 identities and generation checks.
 - Use fixed local IDs 1–16 and allocate the lowest free one. Reserve retained
   IDs first, sort by ID and never renumber survivors. Keep persisted
   `hue_id` and `next_id` migration fields and their existing identity semantics.

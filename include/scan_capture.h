@@ -20,7 +20,9 @@ inline bool lighthouseReportName(const uint8_t* data, size_t size, char* name, s
     }
     offset += field+1;
   }
-  if (!selected || length < 4 || std::memcmp(selected,"LHB-",4) || !capacity) return false;
+  if (!selected || !capacity) return false;
+  if (!(length >= 4 && !std::memcmp(selected,"LHB-",4)) &&
+      !(length >= 10 && !std::memcmp(selected,"HTC BS",6))) return false;
   const size_t count = length < capacity-1 ? length : capacity-1;
   std::memcpy(name,selected,count); name[count] = '\0'; return true;
 }

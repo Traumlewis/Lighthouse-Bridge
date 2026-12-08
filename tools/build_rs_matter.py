@@ -17,7 +17,7 @@ from rs_matter_link import (
     validate_wifi_wrapper,
 )
 
-VERSION = '0.1.55'
+VERSION = '0.1.56'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -102,7 +102,9 @@ def main():
             # The pinned RISC-V outliner can clobber a live t1 in an outlined
             # tail call. This was observed in the C3 commissioning crash.
             rust_env['CARGO_TARGET_RISCV32IMC_UNKNOWN_NONE_ELF_RUSTFLAGS'] = '-C llvm-args=-enable-machine-outliner=never'
-        subprocess.run(['cargo','+esp','build','--locked','-Z','build-std=core,alloc','--target',board['target'],'--release','--manifest-path',str(crate/'Cargo.toml')],check=True,env=rust_env)
+        # Classic ESP32 needs flash headroom for both Lighthouse protocols.
+        cargo_features = ['--features', 'matter-warn-log'] if board['chip'] == 0 else []
+        subprocess.run(['cargo','+esp','build','--locked','-Z','build-std=core,alloc','--target',board['target'],'--release','--manifest-path',str(crate/'Cargo.toml'),*cargo_features],check=True,env=rust_env)
         # The CLI selects the installed core; refuse silent upgrades/downgrades.
         platforms = json.loads(subprocess.check_output([args.arduino_cli, 'core', 'list', '--format', 'json']))['platforms']
         if not any(p['id'] == 'esp32:esp32' and p.get('installed_version') == CORE for p in platforms):

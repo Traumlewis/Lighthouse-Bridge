@@ -6,7 +6,7 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
 for(const lang of ['en','de']){const context=await browser.newContext({viewport:{width:390,height:1100},isMobile:true,hasTouch:true});const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 let signed=false,bootstrap=true,enabled=false,name='',key='111111111111111111111111',password='bootstrap key',failName=false,failKey=false;const calls=[];
 const stations=[1,2].map(id=>({id,name:'Alexa name '+id,mac:'02:00:00:00:00:0'+id,configured:true,off_state:'sleep',observed:'sleep',observed_raw:0,observed_ms:89000,reachable:true,command_status:'none'}));
-const status={version:'0.1.55',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,uptime_ms:90000,stations,discovered:[{name:'Previous result',mac:'02:00:00:00:10:03',rssi:-55}]};
+const status={version:'0.1.56',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,uptime_ms:90000,stations,discovered:[{name:'Previous result',mac:'02:00:00:00:10:03',rssi:-55}]};
 await page.route('http://bridge.test/**',async route=>{const r=route.request(),url=new URL(r.url()),p=url.pathname,body=r.method()==='POST'?r.postDataJSON():null;const discovery=url.searchParams.get('discovery'),details=url.searchParams.get('details');calls.push({p,method:r.method(),body,discovery,details});if(p==='/')return route.fulfill({contentType:'text/html',body:html});
 if(p==='/api/login'&&r.method()==='GET')return route.fulfill({json:{username_enabled:!bootstrap&&enabled,password_set:!bootstrap}});
 if(p==='/api/login'){if(body.password!==password||(!bootstrap&&enabled&&body.username!==name))return route.fulfill({status:401,json:{error:'LOGIN_FAILED'}});signed=true;return route.fulfill({json:{password_required:bootstrap}});}
@@ -45,7 +45,13 @@ await page.locator('#save').click();await page.waitForFunction(()=>!configSaving
 await page.locator('#configuration').evaluate(n=>n.open=false);
 await page.waitForFunction(()=>current?.discovered.length===0);
 assert.equal(calls.filter(c=>c.p==='/api/status').at(-1).discovery,'0');
-await page.locator('#sleep-1').tap();assert.deepEqual(calls.filter(c=>c.p==='/api/power').at(-1).body,{station:1,state:'off'});await page.locator('#all-sleep').tap();assert.deepEqual(calls.filter(c=>c.p==='/api/power').at(-1).body,{station:'all',state:'off'});
+for (const [selector,station] of [['#sleep-1',1],['#all-sleep','all']]) {
+  const [response]=await Promise.all([
+    page.waitForResponse(r=>new URL(r.url()).pathname==='/api/power'),
+    page.locator(selector).tap()
+  ]);
+  assert.deepEqual(response.request().postDataJSON(),{station,state:'off'});
+}
 await page.locator('#username-form').evaluate(n=>n.closest('details').open=true);await page.locator('#username-enabled').check();await page.locator('#web-username').fill('owner.name');failName=true;await page.locator('#username-form button').click();await page.waitForFunction(()=>!document.querySelector('#username-form button').disabled);assert.equal(enabled,false);failName=false;await page.locator('#username-form button').click();await page.waitForFunction(()=>account?.username_enabled===true);assert.equal(name,'owner.name');
 await page.locator('#web-username').fill('new_owner');await page.locator('#username-form button').click();await page.waitForFunction(()=>account?.username==='new_owner');
 await page.locator('#logout').click();await page.locator('#login-username-label').waitFor({state:'visible'});assert.equal(await page.locator('#login-help').isHidden(),true);assert.equal(await page.locator('#web-username').inputValue(),'');await page.locator('#login-username').fill('wrong');await page.locator('#login-password').fill(password);await page.locator('#login-form button').click();assert.equal(signed,false);

@@ -118,7 +118,7 @@ bool matterBridgeBegin() {
   String identity="lhm-"+bridgeMac;
   strncpy(config->serial,identity.c_str(),sizeof(config->serial)-1);
   for(unsigned i=0;i<kStations;++i){
-    if(!configs[i].id || !configs[i].mac[0]) continue;
+    if(!matterStation(configs[i])) continue;
     const int binding=matterBindingIndex(*matterRegistry,configs[i].hueId,configs[i].mac);
     if(binding<0){matterError="MATTER_REGISTRY_INVALID";return false;}
     auto& station=config->stations[config->count++];
@@ -186,7 +186,7 @@ void emitMatterInfo() {
   if (stateMutex) {
     Lock lock; const uint32_t now = millis(); doc["uptime_ms"] = now;
     for (unsigned i = 0; i < kStations; ++i) {
-      if (!configs[i].id || !configs[i].mac[0]) continue;
+      if (!matterStation(configs[i])) continue;
       auto item = list.createNestedObject();
       item["id"] = configs[i].id; item["name"] = configs[i].name;
       item["reachable"] = freshMeasurement(states[i],now);
@@ -225,7 +225,7 @@ void matterSetHostname(const String& value) {
 extern "C" uint32_t lh_rs_observed(uint16_t endpoint) {
   Lock lock;
   for(unsigned i=0;i<kStations;++i){
-    if(!configs[i].id || !configs[i].mac[0]) continue;
+    if(!matterStation(configs[i])) continue;
     const int binding=matterBindingIndex(*matterRegistry,configs[i].hueId,configs[i].mac);
     if(binding>=0 && matterRegistry->entries[binding].endpoint==endpoint)
       return (measuredOn(states[i])?1:0) | (freshMeasurement(states[i],millis())?2:0);
@@ -290,7 +290,7 @@ extern "C" void lh_rs_hostname(char* out,size_t size){if(size){strncpy(out,hostn
 extern "C" uint32_t lh_rs_generation(uint16_t endpoint){
   Lock lock;
   for(unsigned i=0;i<kStations;++i){
-    if(!configs[i].id || !configs[i].mac[0]) continue;
+    if(!matterStation(configs[i])) continue;
     const int binding=matterBindingIndex(*matterRegistry,configs[i].hueId,configs[i].mac);
     if(binding>=0 && matterRegistry->entries[binding].endpoint==endpoint) return states[i].generation;
   }

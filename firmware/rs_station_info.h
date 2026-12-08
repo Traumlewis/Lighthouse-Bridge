@@ -5,7 +5,7 @@ struct StationInfo {
   char name[32], firmware[80], manufacturer[48], hardware[32], serialText[32];
   uint32_t model, serial;
   uint8_t channel;
-  bool hasModel, hasSerial;
+  bool hasModel, hasSerial, v1;
 };
 
 StationInfo stationInfo{};
@@ -50,9 +50,10 @@ static void readStationSerial(NimBLERemoteService* device) {
   }
 }
 
-static bool readStationInfo(NimBLEClient* client, NimBLERemoteService* control) {
+static bool readStationInfo(NimBLEClient* client, NimBLERemoteService* control, bool v1) {
   stationInfo = {};
-  if (!control) return false;
+  if (!control && !v1) return false;
+  stationInfo.v1 = v1;
   uint32_t channel;
   if (stationNumber(readStationAttribute(control, NimBLEUUID("00001524-1212-efde-1523-785feabcd124")), channel) &&
       channel >= 1 && channel <= 16) stationInfo.channel = channel;
@@ -70,7 +71,7 @@ static bool readStationInfo(NimBLEClient* client, NimBLERemoteService* control) 
 }
 
 static void writeStationInfo(JsonObject out) {
-  out["type"] = "Lighthouse V2";
+  out["type"] = stationInfo.v1 ? "Lighthouse V1" : "Lighthouse V2";
   if (stationInfo.name[0]) out["name"] = stationInfo.name;
   if (stationInfo.firmware[0]) out["firmware"] = stationInfo.firmware;
   if (stationInfo.channel) out["channel"] = stationInfo.channel;

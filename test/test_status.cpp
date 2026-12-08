@@ -154,11 +154,17 @@ int main() {
   now = 60000;
   item.clear(); writeStatusStation(item.to<JsonObject>(),single,state,false,now,true);
   assert(item["reachable"] == false);
+  single.bsid = 0x0012abcd;
+  recordRead(state,kV1LastOff,now,"");
+  item.clear(); writeStatusStation(item.to<JsonObject>(),single,state,false,now,true);
+  assert(item["last_command"] == "off" && item["bsid"] == "0012ABCD");
+  assert(item["observed"] == "unknown" && item["observed_raw"] == -1 && item["reachable"] == true);
   StationConfig configs[kStations];
   for (unsigned i = 0; i < kStations; ++i) {
     configs[i].id = i+1; configs[i].hueId = i+6;
     std::memset(configs[i].name,'a'+i,40);
     std::snprintf(configs[i].mac,sizeof(configs[i].mac),"AA:BB:CC:DD:EE:%02X",i);
+    configs[i].bsid = 0x0012abd0 + i;
   }
   DynamicJsonDocument config(kStationJsonCapacity);
   config["next_id"] = 30; writeStationList(config.createNestedArray("stations"),configs,true);
@@ -169,6 +175,7 @@ int main() {
   StationConfig parsed[kStations]; std::string error; uint32_t next = 30;
   assert(parseStationList(restored["stations"],parsed,nullptr,next,true,false,error));
   assert(std::strlen(parsed[15].name) == 40 && parsed[15].id == 16);
+  assert(parsed[15].bsid == configs[15].bsid);
   MatterRegistry registry;
   registry.count = 32; registry.nextEndpoint = 100;
   for (unsigned i = 0; i < registry.count; ++i) {

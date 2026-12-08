@@ -3,12 +3,13 @@
 #include <ArduinoJson.h>
 #include <string>
 #include <algorithm>
+#include <cstdio>
 
 namespace bridge {
 // Bounded JSON storage for all 16 assignments, including legacy address_type,
 // copied names/MACs and interned field names. Independent of request body length.
 constexpr size_t kStationJsonCapacity = JSON_OBJECT_SIZE(2) + JSON_ARRAY_SIZE(kStations) +
-  kStations * (JSON_OBJECT_SIZE(7) + 41 + 18) + 256;
+  kStations * (JSON_OBJECT_SIZE(8) + 41 + 18 + 9) + 256;
 
 inline int stationIndex(const StationConfig* stations, uint32_t id) {
   for (unsigned i = 0; i < kStations; ++i) if (id && stations[i].id == id) return i;
@@ -81,7 +82,21 @@ inline bool parseStationList(JsonVariantConst input, StationConfig* out,
     value.hueId = hueId;
     std::strcpy(value.name, item["name"].as<const char*>());
     if (*mac && !normalizeMac(mac, value.mac)) { error = "CONFIG_MAC"; return false; }
-    value.addressType = 1;
+    const int existing = !restoring ? stationIndex(current,inputId) : -1;
+    if (item.containsKey("bsid")) {
+      const char* bsid = item["bsid"].as<const char*>();
+      if (!bsid || (*bsid && !parseBsid(bsid,value.bsid))) { error = "CONFIG_BSID"; return false; }
+    } else if (existing >= 0) value.bsid = current[existing].bsid;
+    if (value.bsid) {
+      value.addressType = existing >= 0 && current[existing].bsid && !std::strcmp(current[existing].mac,value.mac)
+                          ? current[existing].addressType : 0;
+      if (item.containsKey("address_type")) {
+        if (!item["address_type"].is<uint8_t>() || item["address_type"].as<uint8_t>() > 1) {
+          error = "CONFIG_MAC"; return false;
+        }
+        value.addressType = item["address_type"].as<uint8_t>();
+      }
+    }
     if (item.containsKey("alexa_compat")) {
       if (!item["alexa_compat"].is<bool>()) { error = "CONFIG_PROFILE"; return false; }
       value.alexaCompat = item["alexa_compat"].as<bool>();
@@ -92,9 +107,11 @@ inline bool parseStationList(JsonVariantConst input, StationConfig* out,
           !parseTarget(item["off_state"],off,true) || off == Target::On) { error = "CONFIG_OFF_STATE"; return false; }
       value.offState = off;
     } else if (!restoring && inputId) value.offState = current[stationIndex(current,inputId)].offState;
+    if (value.bsid) value.offState = Target::Sleep;
     for (unsigned j = 0; j < count; ++j) {
       if ((inputId && seenIds[j] == inputId) || out[j].hueId == hueId) { error = "CONFIG_IDS"; return false; }
       if (*mac && !std::strcmp(out[j].mac, value.mac)) { error = "CONFIG_MAC"; return false; }
+      if (value.bsid && value.bsid == out[j].bsid) { error = "CONFIG_BSID"; return false; }
       if (!std::strcmp(out[j].name, value.name)) { error = "CONFIG_NAME"; return false; }
     }
     seenIds[count++] = inputId;
@@ -108,10 +125,16 @@ inline void reconcileStationStates(const StationConfig* next, const StationConfi
   for (unsigned i = 0; i < kStations; ++i) {
     out[i] = StationState{};
     const int old = stationHueIndex(current, next[i].hueId);
-    if (old >= 0 && !std::strcmp(current[old].mac, next[i].mac)) out[i] = states[old];
+    if (old >= 0 && !std::strcmp(current[old].mac, next[i].mac) && current[old].bsid == next[i].bsid)
+      out[i] = states[old];
     out[i].generation = states[i].generation + 1;
     out[i].reading = false;
   }
+}
+inline void writeStationBsid(JsonObject item, uint32_t value) {
+  char bsid[9];
+  std::snprintf(bsid,sizeof(bsid),"%08lX",static_cast<unsigned long>(value));
+  item["bsid"] = bsid;
 }
 inline void writeStationConfig(JsonObject item, const StationConfig& station, bool storage) {
   item["id"] = station.id;
@@ -119,6 +142,10 @@ inline void writeStationConfig(JsonObject item, const StationConfig& station, bo
   item["name"] = station.name; item["mac"] = station.mac;
   item["alexa_compat"] = station.alexaCompat;
   item["off_state"] = targetName(station.offState);
+  if (station.bsid) {
+    writeStationBsid(item,station.bsid);
+    item["address_type"] = station.addressType;
+  }
 }
 inline void writeStationList(JsonArray array, const StationConfig* stations, bool storage = false) {
   for (unsigned i = 0; i < kStations; ++i) {

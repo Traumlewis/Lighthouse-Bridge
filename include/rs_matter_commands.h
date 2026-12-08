@@ -15,7 +15,7 @@ inline MatterCommandAcceptance acceptRsMatterCommand(const StationConfig* config
   MatterCommandAcceptance result;
   if (!ready || blocked || command > 2 || !endpoint || endpoint == 0xffff) return result;
   for (unsigned i = 0; i < kStations; ++i) {
-    if (!configs[i].id || !configs[i].mac[0]) continue;
+    if (!matterStation(configs[i])) continue;
     const int binding = matterBindingIndex(registry,configs[i].hueId,configs[i].mac);
     if (binding < 0 || registry.entries[binding].endpoint != endpoint) continue;
     if (command == 2 && !freshMeasurement(states[i],now)) return result;

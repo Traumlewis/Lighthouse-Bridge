@@ -1,6 +1,6 @@
 #pragma once
 #include <ArduinoJson.h>
-#include "bridge_core.h"
+#include "station_config.h"
 #include <algorithm>
 #include <cstdlib>
 #include <new>
@@ -119,7 +119,14 @@ inline void writeStatusStation(JsonObject item, const StationConfig& config,
   else item["requested"] = nullptr;
   item["pending"] = state.pending; item["busy"] = state.busy;
   item["reachable"] = freshMeasurement(state,now);
-  item["observed"] = observedName(state.observed); item["observed_raw"] = state.observed;
+  item["observed"] = config.bsid ? "unknown" : observedName(state.observed);
+  item["observed_raw"] = config.bsid ? -1 : state.observed;
+  if (config.bsid) {
+    writeStationBsid(item,config.bsid);
+    item["last_command"] = state.observed == kV1LastOn ? "on" :
+                           state.observed == kV1LastOff ? "off" : "unknown";
+    item["address_type"] = config.addressType;
+  }
   item["error"] = error;
   if (!details) return;
   item["address_type"] = config.addressType;

@@ -52,5 +52,11 @@ int main() {
   for(unsigned i=0;i<kStations;++i)assert(endpoint(reloaded,next[i])==endpoint(planned,next[i]));
   initial.nextEndpoint=kMatterEndpointLimit+1;
   assert(!planMatterRegistry(old,next,initial,planned,error));assert(error=="MATTER_IDS_EXHAUSTED");
+  old[0].bsid = 0x0012abcd;
+  assert(seedMatterRegistry(old,initial,error)&&initial.count==15);
+  assert(matterBindingIndex(initial,old[0].hueId,old[0].mac)<0);
+  assert(endpoint(initial,old[1])==1);
+  assert(planMatterRegistry(old,old,initial,planned,error)&&planned.count==15);
+  assert(endpoint(planned,old[1])==1);
   std::cout<<"Matter identities passed: prototype migration, 16 stations, reorder/replacement, interrupted saves and exhaustion.\n";
 }

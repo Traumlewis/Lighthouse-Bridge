@@ -2,7 +2,12 @@
 
 Control up to 16 Valve Lighthouse V2 base stations over Bluetooth from a local
 dashboard, a local HTTP API, or a Matter controller. The bridge uses the
-Rust rs-matter stack and presents each station as an individual Matter light.
+Rust rs-matter stack and presents V2 stations as individual Matter lights.
+
+The 0.1.56 trial also supports HTC Vive Lighthouse V1 over Bluetooth.
+Add a V1 station in the dashboard using its Bluetooth address and the
+eight-digit BSID from the label. V1 supports individual and group On/Off
+through the dashboard, local API and GPIO. Matter continues to expose V2.
 
 [**Open the WebFlasher →**](https://traumlewis.github.io/Lighthouse-Bridge/) ·
 [Setup guide](docs/WEBFLASHER.md) · [Version history](VERSION.md)

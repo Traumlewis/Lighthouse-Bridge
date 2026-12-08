@@ -80,6 +80,8 @@ int main() {
   assert(!lighthouseReportName(malformed,sizeof(malformed),name,sizeof(name)));
   const uint8_t other[] = {5,9,'t','e','s','t'};
   assert(!lighthouseReportName(other,sizeof(other),name,sizeof(name)));
+  const uint8_t vive[] = {14,9,'H','T','C',' ','B','S',' ','1','2','A','B','C','D'};
+  assert(lighthouseReportName(vive,sizeof(vive),name,sizeof(name)) && !std::strcmp(name,"HTC BS 12ABCD"));
   const uint8_t both[] = {5,8,'L','H','B','-',9,9,'L','H','B','-','f','u','l','l'};
   assert(lighthouseReportName(both,sizeof(both),name,sizeof(name)) && !std::strcmp(name,"LHB-full"));
   uint8_t longName[80]; std::memset(longName,'x',sizeof(longName));

@@ -1,4 +1,5 @@
 #pragma once
+#include "lighthouse_v1.h"
 #include <cstdint>
 #include <cstring>
 #include <cctype>
@@ -75,12 +76,16 @@ inline bool validName(const char* name) {
 struct StationConfig {
   uint32_t id = 0; // Fixed local/API slot ID, 1..16; unchanged until removal.
   uint32_t hueId = 0; // Stable Alexa identity, independent of list numbering.
+  uint32_t bsid = 0; // Nonzero only for HTC Lighthouse V1.
   char name[41] = {};
   char mac[18] = {};
   uint8_t addressType = 1;
   bool alexaCompat = false;
   Target offState = Target::Sleep;
 };
+inline bool matterStation(const StationConfig& config) {
+  return config.id && config.mac[0] && !config.bsid;
+}
 inline Target offTarget(const StationConfig& config) {
   return config.offState;
 }
@@ -129,6 +134,9 @@ inline bool hueOn(const StationState& state, uint32_t now) {
 }
 constexpr uint32_t kCommandConfirmationWindowMs = 30000;
 inline bool matchesTarget(Target target, int observed) {
+  if (observed >= kV1LastOn)
+    return (target == Target::On && observed == kV1LastOn) ||
+           (target == Target::Sleep && observed == kV1LastOff);
   return observed == (target == Target::On ? 0x0b : static_cast<int>(target));
 }
 inline bool awaitingConfirmation(const StationReading& state, uint32_t now) {

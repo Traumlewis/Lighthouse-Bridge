@@ -44,7 +44,7 @@ inline bool seedMatterRegistry(const StationConfig* current, MatterRegistry& out
   // The original single-station prototype used child 1 and aggregator 2.
   bool first = true;
   for (unsigned i = 0; i < kStations; ++i) {
-    if (!current[i].id || !current[i].mac[0]) continue;
+    if (!matterStation(current[i])) continue;
     if (first) { if (!appendMatterBinding(out,current[i],1,error)) return false; first = false; }
     else if (!allocateMatterBinding(out,current[i],error)) return false;
   }
@@ -56,14 +56,14 @@ inline bool planMatterRegistry(const StationConfig* current, const StationConfig
                                const MatterRegistry& saved, MatterRegistry& out, std::string& error) {
   out = MatterRegistry{}; out.nextEndpoint = saved.nextEndpoint;
   for (unsigned i = 0; i < kStations; ++i) {
-    if (!current[i].id || !current[i].mac[0]) continue;
+    if (!matterStation(current[i])) continue;
     const int existing = matterBindingIndex(saved,current[i].hueId,current[i].mac);
     if (existing >= 0) {
       if (!appendMatterBinding(out,current[i],saved.entries[existing].endpoint,error)) return false;
     } else if (!allocateMatterBinding(out,current[i],error)) return false;
   }
   for (unsigned i = 0; i < kStations; ++i) {
-    if (!next[i].id || !next[i].mac[0]) continue;
+    if (!matterStation(next[i])) continue;
     if (matterBindingIndex(out,next[i].hueId,next[i].mac) >= 0) continue;
     // Never revive a retired/candidate endpoint merely because it remains in
     // the checkpoint from an interrupted save. Only current survivors retain it.

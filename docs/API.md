@@ -11,6 +11,19 @@ Base address: `http://<ESP32-IP>`. Integrations use `X-API-Key: <key>` as before
 The web dashboard uses an HttpOnly session instead. HTTP Basic has been replaced
 by the web login. Mutations require `Content-Type: application/json`. CORS is not enabled.
 
+## LH-Bridge 0.1.56 Lighthouse V1 trial
+
+Set `bsid` to the eight hexadecimal characters on a V1 station's label.
+Its Bluetooth `address_type` is 0 for public or 1 for random. The dashboard
+uses the type in the discovery result. An omitted `bsid` preserves an
+existing assignment's type. An empty `bsid` explicitly selects V2.
+
+V1 supports `on`, `off` and `sleep`. Standby targets V2 only. The V1
+status reports `last_command` as `on`, `off` or `unknown`, with the physical
+power measurement left unknown. V1 reachability reflects a recent
+successful read. V1 assignments are available to the dashboard, local
+API and GPIO, while Matter continues to expose configured V2 stations.
+
 ## rs-matter 0.1.23 network names and station information
 
 With no valid custom name the setup SSID is `Lighthouse-Bridge-Setup-XXXXXX`

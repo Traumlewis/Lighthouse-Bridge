@@ -1,5 +1,14 @@
 # Version history
 
+## Lighthouse V1 trial — LH-Bridge 0.1.56
+
+- Discover HTC Vive base stations and configure them alongside Lighthouse V2.
+  V1 settings require the eight-digit BSID from the station label.
+- Share the existing Bluetooth queue for individual, group, API and GPIO
+  On/Off actions. V1 status shows the last command received by the station.
+- V1 does not have a Matter endpoint in this trial. Existing V2 endpoints
+  continue to report measured power and reachability.
+
 ## Lighthouse Bridge logo — LH-Bridge 0.1.55
 
 - Replace the diamond icon with the new Lighthouse Bridge logo in the

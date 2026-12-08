@@ -249,7 +249,9 @@ bool queueTarget(int slot, Target target, bool configuredOff = false) {
   if (blePaused || portalRequested || otaPrepared || restartPending) return false;
   for (unsigned i = 0; i < kStations; ++i) {
     if ((slot < 0 || slot == static_cast<int>(configs[i].id)) && configs[i].mac[0]) {
-      request(states[i], configuredOff ? offTarget(configs[i]) : target, millis(),
+      const auto goal = configuredOff ? offTarget(configs[i]) : target;
+      if (configs[i].bsid && goal == Target::Standby) continue;
+      request(states[i], goal, millis(),
               slot < 0 && !remoteOnly);
       accepted = true;
     }
@@ -281,9 +283,9 @@ void refreshRetryAddress(StationConfig& config) {
   const auto& result = capture.recovery;
   if (code) Serial.printf("Station %u: retry scan failed, BLE code=%d\n",config.id,code);
   if (result.seen) {
-    config.addressType = 1;
-    Serial.printf("Station %u: retry scan: advertisement seen, RSSI=%d dBm, address_type=1, advertised_address_type=%u, adv_type=%u\n",
-      config.id,result.rssi,result.addressType,result.type);
+    if (config.bsid && result.addressType <= 1) config.addressType = result.addressType;
+    Serial.printf("Station %u: retry scan: advertisement seen, RSSI=%d dBm, address_type=%u, advertised_address_type=%u, adv_type=%u\n",
+      config.id,result.rssi,config.addressType,result.addressType,result.type);
   } else if (result.matched) {
     Serial.printf("Station %u: retry scan: address seen, RSSI=%d dBm, adv_type=%u, advertised_address_type=%u (not connectable)\n",
       config.id,result.rssi,result.type,result.addressType);
@@ -300,6 +302,34 @@ void logBleFailure(unsigned slot, const char* error, int code, unsigned attempt,
 }
 
 #include "rs_station_info.h"
+bool accessV1Power(NimBLEClient* client, uint32_t bsid, const Target* target, int& observed, char* error) {
+  NimBLERemoteCharacteristic* power = nullptr;
+  for (auto* service : client->getServices()) {
+    power = service->getCharacteristic(NimBLEUUID(uint16_t{0xcb01}));
+    if (power) break;
+  }
+  if (!power || (target && !power->canWriteNoResponse() && !power->canWrite())) {
+    strcpy(error,"POWER_CHARACTERISTIC_MISSING");
+    return false;
+  }
+  if (target) {
+    uint8_t command[20];
+    v1PowerCommand(command,bsid,*target == Target::On);
+    if (!power->writeValue(command,sizeof(command),!power->canWriteNoResponse())) {
+      strcpy(error,"BLE_WRITE_FAILED");
+      return false;
+    }
+    // Let the peripheral receive the write before disconnecting.
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+  if (power->canRead()) {
+    time_t completed = -2;
+    const auto value = power->readValue(&completed);
+    if (completed != -2) observed = v1Readback(value.data(),value.size());
+  }
+  if (observed < 0) strcpy(error,"BLE_READ_FAILED");
+  return target || observed >= 0;
+}
 bool accessPower(const StationConfig& config, const Target* target, int& observed, char* error, int& bleError
                  , bool identify = false, bool info = false
                  ) {
@@ -317,10 +347,12 @@ bool accessPower(const StationConfig& config, const Target* target, int& observe
   bool ok = false;
   if (!client->connect(NimBLEAddress(std::string(config.mac), config.addressType))) {
     strcpy(error, "BLE_CONNECT_FAILED");
+  } else if (config.bsid && !info) {
+    ok = accessV1Power(client,config.bsid,target,observed,error);
   } else {
-    auto* service = client->getService(kService);
+    auto* service = config.bsid ? nullptr : client->getService(kService);
     if (info) {
-      ok = readStationInfo(client, service);
+      ok = readStationInfo(client, service, config.bsid != 0);
       NimBLEDevice::deleteClient(client);
       return ok;
     }

@@ -153,6 +153,7 @@ void configureRemoteRoutes() {
         }
         for (unsigned i = 0; i < kStations; ++i) {
           if (configs[i].id == id && !strcasecmp(configs[i].mac, mac)) {
+            if (!info && configs[i].bsid) { fail(400, "IDENTIFY_UNSUPPORTED"); return; }
             identifySlot = i;
             break;
           }
