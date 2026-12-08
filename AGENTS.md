@@ -170,6 +170,12 @@ change. Keep current facts. User instructions win.
   Matter fabric persisted, the four real stations reported reachable,
   and the served dashboard includes the V1 BSID field. Physical switching
   of a V1 station remains unverified.
+  Actions run 47972193116 published 0.1.56 from da0334d. All nine live
+  manifests, USB segments, OTA payloads, checksums and source ZIPs passed.
+  The published classic ESP32 app uses 1,950,528 of 1,966,080 slot bytes.
+  Live EN/DE browser checks passed for all board selections and consent
+  at 320, 390 and 1040 px. The demo exposes V1 selection and BSID
+  validation in EN/DE, with network isolation verified.
 - `tools/build_pages.py` assembles a clean site with the supported boards and the
   vendored ESP Web Tools bundle. The project root is the main WebFlasher.
   Retire the old installer URLs. The default classic manifest is
