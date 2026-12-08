@@ -58,6 +58,8 @@ change. Keep current facts. User instructions win.
   Use the owner's logo in `site/lhb-logo.svg` for WebFlasher branding.
   Generate the shared WebFlasher and demo favicon from this SVG with the
   same lime background as the header mark.
+  Actions run 47955062411 published the favicon from 09f982e. Chromium
+  loaded it on both live pages. All nine live 0.1.55 packages passed checks.
   Embed the same SVG in the demo, device dashboard and custom Wi-Fi pages.
   Include it in firmware source packages and the source fingerprint.
   Actions run 47856474655 published 0.1.55 from 18e330d. The logo rendered
