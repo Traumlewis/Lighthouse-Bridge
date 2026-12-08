@@ -9,7 +9,7 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from build_rs_matter import BOARDS, ROOT, SEGMENTS, VERSION
-from firmware_assets import dashboard_html, validate_segments
+from firmware_assets import LOGO_SOURCE, dashboard_html, validate_segments
 from ota_package import unpack
 
 
@@ -70,6 +70,7 @@ def publish_board(output, board_id, board):
 def publish_demo(output):
     dashboard = dashboard_html(VERSION, 'Demo')
     head = '''<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
 <link rel="stylesheet" href="demo.css?v=2">
 <script src="demo.js?v=2"></script>
 '''
@@ -93,6 +94,9 @@ def build():
     with TemporaryDirectory(prefix='.pages-', dir=ROOT) as workspace:
         output = Path(workspace) / 'site'
         shutil.copytree(ROOT / 'site', output)
+        logo = (output / Path(LOGO_SOURCE).name).read_text()
+        background = '<rect width="47" height="47" rx="13" fill="#c2f78c"/>'
+        (output / 'favicon.svg').write_text(logo.replace('<path', background + '\n  <path', 1))
         publish_demo(output)
         partitions = [publish_board(output, board_id, board) for board_id, board in BOARDS.items()]
         if any(table != partitions[0] for table in partitions[1:]):

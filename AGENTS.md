@@ -56,6 +56,8 @@ change. Keep current facts. User instructions win.
   sign-in footer, including after logout. Once signed in, keep showing the
   network address in the footer. `include/` contains shared firmware headers.
   Use the owner's logo in `site/lhb-logo.svg` for WebFlasher branding.
+  Generate the shared WebFlasher and demo favicon from this SVG with the
+  same lime background as the header mark.
   Embed the same SVG in the demo, device dashboard and custom Wi-Fi pages.
   Include it in firmware source packages and the source fingerprint.
   Actions run 47856474655 published 0.1.55 from 18e330d. The logo rendered
