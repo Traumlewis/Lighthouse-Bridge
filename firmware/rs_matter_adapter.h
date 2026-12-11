@@ -59,7 +59,8 @@ bool loadRegistry(Preferences& own) {
   DynamicJsonDocument doc(kMatterRegistryJsonCapacity);
   writeMatterRegistry(doc.to<JsonObject>(),(*matterRegistry));
   if (doc.overflowed()) { matterError = "OUT_OF_MEMORY"; return false; }
-  String json; serializeJson(doc,json);
+  String json;
+  if (!makeJsonRecord(json,doc)) { matterError = "OUT_OF_MEMORY"; return false; }
   if (saved != json && own.putString("endpoints",json) != json.length()) { matterError = "MATTER_STORAGE_FAILED"; return false; }
   matterRegistryValid = true;
   return true;
@@ -200,7 +201,7 @@ void emitMatterInfo() {
     }
   } else doc["uptime_ms"] = millis();
   if (doc.overflowed()) return;
-  Serial.print("LH_MATTER_INFO "); serializeJson(doc,Serial); Serial.println();
+  sendSerialJson("LH_MATTER_INFO ",doc);
 }
 
 bool matterOpenCommissioning() {

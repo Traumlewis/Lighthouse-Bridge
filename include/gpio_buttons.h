@@ -16,10 +16,17 @@ inline bool buttonPinAllowed(int pin) {
   return pin == 0 || pin == 1 || (pin >= 3 && pin <= 7); // GPIO10 drives the RGB LED.
 #elif defined(ARDUINO_WAVESHARE_ESP32S3_ZERO)
   return pin == 1 || pin == 2 || (pin >= 4 && pin <= 18); // GPIO21 drives the RGB LED.
+#elif defined(ARDUINO_XIAO_ESP32C6)
+  return (pin >= 0 && pin <= 2) || (pin >= 18 && pin <= 23);
+#elif defined(ARDUINO_WAVESHARE_ESP32C6_ZERO)
+  return (pin >= 0 && pin <= 3) || pin == 14 || (pin >= 18 && pin <= 22);
 #elif defined(CONFIG_IDF_TARGET_ESP32C3)
   return pin == 0 || pin == 1 || (pin >= 3 && pin <= 7) || pin == 10;
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
   return pin == 1 || pin == 2 || (pin >= 4 && pin <= 18) || pin == 21;
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+  return (pin >= 0 && pin <= 3) || pin == 6 || pin == 7 || pin == 14 ||
+         (pin >= 18 && pin <= 20);
 #else
   return pin == 18 || pin == 19 || pin == 21 || pin == 22 || pin == 23 ||
          pin == 25 || pin == 26 || pin == 27 || pin == 32 || pin == 33;

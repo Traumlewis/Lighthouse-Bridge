@@ -93,7 +93,7 @@ main:has(> #login-panel[hidden]) #language-picker{display:none}
 <section id="password-panel" class="card auth" hidden><h2 data-t="choosePassword"></h2><p class="muted" data-t="passwordHelp"></p><form id="password-form"><label><span data-t="newPassword"></span><input id="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><label><span data-t="confirmPassword"></span><input id="confirm-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><button class="primary" type="submit" data-t="savePassword"></button><button type="button" id="cancel-password" data-t="cancel" hidden></button></form></section>
 <div id="dashboard" hidden><section class="intro"><div class="eyebrow"><button type="button" id="room-edit"><span id="room-label"></span></button></div><form id="room-form" hidden><label><span data-t="roomName"></span><input id="room-input" maxlength="64" required autocomplete="off"></label><div class="actions"><button type="submit" data-t="saveRoom"></button><button type="button" id="room-cancel" data-t="cancelRoom"></button></div></form><h1 data-t="title"></h1><p class="muted" data-t="intro"></p></section>
 <div class="group"><button class="primary" id="all-on" data-t="allOn" disabled></button><button id="all-sleep" data-t="allSleep" disabled></button><button id="refresh" hidden data-t="refresh"></button></div><section class="grid" id="stations" aria-label="Base stations"></section><p id="empty-stations" class="note" data-t="emptyStations"></p><p class="note" data-t="note"></p>
-<details id="configuration"><summary data-t="configuration"></summary><p data-t="configHelp"></p><div class="settings-actions"><button id="scan" data-t="scan"></button></div><p id="scan-hint" class="hint" data-t="scanHelp"></p><ul id="scan-results" class="scan-list"></ul><form id="config-form"><div id="config-fields"></div><datalist id="discovered-addresses"></datalist><div class="settings-actions"><button type="button" id="add-station" data-t="addStation"></button><button class="primary" id="save" type="submit" data-t="saveConfig"></button></div></form></details>
+<details id="configuration"><summary data-t="configuration"></summary><p data-t="configHelp"></p><div class="settings-actions"><button id="scan" data-t="scan"></button></div><p id="scan-hint" class="hint" data-t="scanHelp"></p><ul id="scan-results" class="scan-list"></ul><form id="config-form"><div id="config-fields"></div><datalist id="discovered-addresses"></datalist><div class="settings-actions"><button type="button" id="add-station" data-t="addStation"></button><button class="primary" id="save" type="submit" data-t="saveConfig"></button></div><p id="config-save-error" class="hint warning" role="status" hidden></p></form></details>
 
 <details id="matter-settings" hidden><summary data-t="matterTitle">Matter setup</summary><p data-t="matterHelp"></p><p data-t="matterSupport"></p><ul><li>Google Home</li><li>Apple HomeKit</li><li>Alexa</li><li>Home Assistant</li><li>Samsung SmartThings</li><li>IKEA DIRIGERA Hub</li></ul><p id="matter-name"></p><p><button id="matter-code" type="button" hidden></button></p><p id="matter-status" role="status"></p><div class="settings-actions"><button id="matter-open" data-t="matterOpen">Open pairing window</button></div><p data-t="matterRestart"></p></details>
 <details id="gpio-settings"><summary data-t="gpioTitle"></summary><p id="gpio-help" data-t="gpioHelp"></p><div id="gpio-controls"><form id="gpio-form"><div id="gpio-bindings"></div><div class="settings-actions"><button type="submit" data-t="gpioSave"></button></div></form><p data-t="remoteHelp"></p><p id="remote-pins" class="hint"></p><div class="settings-actions"><button type="button" id="remote-start" disabled data-t="remoteStart"></button></div></div></details><details id="network-settings"><summary data-t="network"></summary><p data-t="wifiHelp"></p><div class="settings-actions"><button id="wifi" data-t="wifiButton"></button><button id="home-network" hidden data-t="returnHome"></button></div><p class="hint" id="setup-ssid"></p><p><strong data-t="apiKey"></strong><br><button type="button" id="copy-key"><code id="api-key"></code></button></p><p class="hint" data-t="copyKey"></p><div class="settings-actions"><button type="button" id="rotate-key" data-t="rotateKey"></button></div><form id="device-form"><label><span data-t="deviceName"></span><input id="device-name" maxlength="32" pattern="[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?" required></label><p data-t="deviceHelp"></p><div class="settings-actions"><button type="submit" data-t="saveDevice"></button></div></form><p data-t="apiHelp"></p><p><code>POST /api/power</code> · <code>{"station":"all","state":"sleep"}</code> · <code>X-API-Key</code></p></details>
@@ -112,7 +112,7 @@ main:has(> #login-panel[hidden]) #language-picker{display:none}
 const $=id=>document.getElementById(id);
 const boardLabel=$('device-address').textContent;
 let matterInfo=null,matterBusy=false,matterEpoch=0;
-let language='en',current=null,account=null,loggedIn=false,polling=false,formInitialized=false,discoveredSignature='',notice=null,drafts=[],draftCounter=0,otaBusy=false,debugEnabled=false,versionClicks=[],configSaving=false,statusNeedsReload=false,configRevision=0;
+let language='en',current=null,account=null,loggedIn=false,polling=false,formInitialized=false,discoveredSignature='',notice=null,drafts=[],draftCounter=0,otaBusy=false,debugEnabled=false,versionClicks=[],configSaving=false,statusNeedsReload=false,configRevision=0,configSaveError=null;
 const t=key=>T[language][key]||key;
 const trans=(node,key)=>{node.dataset.t=key;node.textContent=t(key);return node;};
 function message(value,error=false){notice={value,error};$('message').textContent=typeof value==='function'?value():value;$('message').hidden=false;$('message').classList.toggle('warning',error);}
@@ -174,7 +174,7 @@ $('language').addEventListener('change',()=>setLanguage($('language').value,true
 let networkChanging=false;
 let loginOptionsEpoch=0,matterQuietUntil=0;
 async function loadLoginOptions(){const epoch=++loginOptionsEpoch;try{const info=await api('/api/login');if(epoch!==loginOptionsEpoch||loggedIn)return;if(info.version&&info.version!==pageFirmwareVersion){location.reload();return;}$('login-help').hidden=info.password_set!==false;$('login-username-label').hidden=!info.username_enabled;$('login-username').required=!!info.username_enabled;}catch(_){}}
-function showLogin(){matterQuietUntil=0;$('login-help').hidden=true;$('login-username').value='';$('login-username-label').hidden=true;$('login-username').required=false;loadLoginOptions();$('matter-settings').open=false;clearTimeout(loadMatter.timer);delete loadMatter.queued;loadMatter.background=false;matterEpoch++;matterInfo=null;matterBusy=false;$('matter-code').textContent='';$('matter-code').hidden=true;$('matter-settings').hidden=true;debugEnabled=false;versionClicks=[];renderDebugMode();$('message').hidden=true;loggedIn=false;account=null;current=null;ownerEpoch++;clearResetPreview();$('room-form').hidden=true;$('room-input').value='';$('room-edit').hidden=false;$('room-label').textContent='';$('danger-settings').open=false;gpioEpoch++;wakePins=[];savedGpio=[];renderRemote();$('gpio-settings').open=false;$('gpio-bindings').replaceChildren();$('web-username').value='';$('username-enabled').checked=false;renderUsernameSetting();formInitialized=false;discoveredSignature='';$('config-fields').replaceChildren();$('stations').replaceChildren();drafts=[];$('device-name').value='';$('new-password').value=$('confirm-password').value='';$('api-key').textContent='';$('dashboard').hidden=true;$('password-panel').hidden=true;$('login-panel').hidden=false;$('logout').hidden=true;$('device-address').textContent=boardLabel;$('connection').textContent=t('login');}
+function showLogin(){clearTimeout(pollTimer);configSaveError=null;renderConfigSaveError();matterQuietUntil=commandFastUntil=0;$('login-help').hidden=true;$('login-username').value='';$('login-username-label').hidden=true;$('login-username').required=false;loadLoginOptions();$('matter-settings').open=false;clearTimeout(loadMatter.timer);delete loadMatter.queued;loadMatter.background=false;matterEpoch++;matterInfo=null;matterBusy=false;$('matter-code').textContent='';$('matter-code').hidden=true;$('matter-settings').hidden=true;debugEnabled=false;versionClicks=[];renderDebugMode();$('message').hidden=true;loggedIn=false;account=null;current=null;ownerEpoch++;clearResetPreview();$('room-form').hidden=true;$('room-input').value='';$('room-edit').hidden=false;$('room-label').textContent='';$('danger-settings').open=false;gpioEpoch++;wakePins=[];savedGpio=[];renderRemote();$('gpio-settings').open=false;$('gpio-bindings').replaceChildren();$('web-username').value='';$('username-enabled').checked=false;renderUsernameSetting();formInitialized=false;discoveredSignature='';$('config-fields').replaceChildren();$('stations').replaceChildren();drafts=[];$('device-name').value='';$('new-password').value=$('confirm-password').value='';$('api-key').textContent='';$('dashboard').hidden=true;$('password-panel').hidden=true;$('login-panel').hidden=false;$('logout').hidden=true;$('device-address').textContent=boardLabel;$('connection').textContent=t('login');}
 const pageFirmwareVersion="@FIRMWARE_VERSION@";
 async function api(path,data){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
@@ -234,6 +234,14 @@ function drawDrafts(){
 }
 function updateDiscoveryChoices(){for(const d of drafts){const select=$('edit-discovered-'+d.key);if(!select)continue;const value=select.value;select.replaceChildren(new Option(t('chooseDiscovered'),''));for(const f of current?.discovered||[])select.append(new Option(f.name+' · '+f.mac+' · '+f.rssi+' dBm',f.mac));if([...select.options].some(o=>o.value===value))select.value=value;select.disabled=select.options.length===1;}}
 function initForm(stations){drafts=stations.map(s=>({...s,key:String(s.id)}));drawDrafts();formInitialized=true;}
+function stationSaveBlocked(data){
+ return !data||data.maintenance||otaBusy||configSaving||statusNeedsReload||networkChanging;
+}
+function renderConfigSaveError(){
+ const hint=$('config-save-error');
+ hint.textContent=configSaveError?t(configSaveError):'';
+ hint.hidden=!configSaveError;
+}
 function render(data){if(data.version&&data.version!==pageFirmwareVersion){location.reload();return;}
  current=data;renderOwner();renderMatter();document.querySelectorAll('.compat-label,[data-t=alexaCompatHelp]').forEach(node=>node.hidden=data.alexa_protocol==='matter');document.querySelectorAll('[data-t=alexaHelp]').forEach(node=>node.textContent=t(data.network_mode==='local'?'localMatter':data.alexa_protocol==='matter'?'matterAlexaHelp':'alexaHelp'));document.querySelectorAll('[data-t=alexaStatus]').forEach(node=>node.textContent=t(data.alexa_protocol==='matter'?'matterStatusHelp':'alexaStatus'));$('connection').textContent=t(data.network_mode==='local'?'localOnline':data.wifi_connected?'online':'wifiLost');$('home-network').hidden=data.network_mode!=='local';document.querySelector('[data-t=wifiHelp]').textContent=t(data.network_mode==='local'?'localWifiHelp':'wifiHelp');document.querySelector('[data-t=apiKey]').textContent=t(data.network_mode==='local'?'localApiKey':'apiKey');$('device-address').textContent=data.network_mode==='local'?data.ip+' · '+t('localOnline'):data.ip+' · '+data.hostname+'.local';
  const bleAvailable=data.ble_worker_available!==false;
@@ -269,7 +277,7 @@ function render(data){if(data.version&&data.version!==pageFirmwareVersion){locat
  $('status-'+s.id).classList.toggle('warning',debugEnabled&&(Boolean(s.error)||s.configured&&!s.reachable||['failed','unconfirmed'].includes(s.command_status)));
  $('on-'+s.id).disabled=$('sleep-'+s.id).disabled=!bleAvailable||!s.configured||Boolean(data.maintenance)||otaBusy||configSaving||statusNeedsReload;
  }
- $('all-on').disabled=$('all-sleep').disabled=!bleAvailable||!configured||Boolean(data.maintenance)||otaBusy||configSaving||statusNeedsReload;$('save').disabled=Boolean(configBusy);$('wifi').disabled=Boolean(configBusy);$('refresh').disabled=!bleAvailable;$('scan').disabled=!bleAvailable||Boolean(data.scanning||data.maintenance||otaBusy);$('ota-update').disabled=Boolean(configBusy);$('scan').textContent=t(data.scanning?'scanning':'scan');
+ $('all-on').disabled=$('all-sleep').disabled=!bleAvailable||!configured||Boolean(data.maintenance)||otaBusy||configSaving||statusNeedsReload;$('save').disabled=Boolean(stationSaveBlocked(data));renderConfigSaveError();$('wifi').disabled=Boolean(configBusy);$('refresh').disabled=!bleAvailable;$('scan').disabled=!bleAvailable||Boolean(data.scanning||data.maintenance||otaBusy);$('ota-update').disabled=Boolean(configBusy);$('scan').textContent=t(data.scanning?'scanning':'scan');
  if(!formInitialized)initForm(data.stations);
  const signature=JSON.stringify(data.discovered);if(signature!==discoveredSignature){discoveredSignature=signature;
   $('discovered-addresses').replaceChildren();for(const found of data.discovered){const option=new Option(found.name+' · '+found.rssi+' dBm',found.mac);$('discovered-addresses').append(option);}
@@ -285,11 +293,11 @@ function statusPath(){
  return '/api/status'+(suffix?'?'+suffix:'');
 }
 async function refresh(){
- if(!loggedIn||account?.password_required||polling||configSaving||otaBusy||networkChanging)return;
- polling=true;const revision=configRevision,path=statusPath();
+ if(!loggedIn||account?.password_required||polling||configSaving||otaBusy||networkChanging){scheduleStatusPoll();return;}
+ clearTimeout(pollTimer);polling=true;const revision=configRevision,path=statusPath();
  try{const data=await api(path);if(revision===configRevision&&!configSaving){statusNeedsReload=false;render(data);}}
  catch(e){if(e.status!==401&&revision===configRevision&&!configSaving){$('connection').textContent=t('offline');message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}}
- finally{polling=false;if(path!==statusPath()&&($('configuration').open||debugEnabled))pollStatus();}
+ finally{polling=false;if(path!==statusPath()&&($('configuration').open||debugEnabled))pollStatus();else scheduleStatusPoll();}
 }
 $('configuration').addEventListener('toggle',()=>{if($('configuration').open)pollStatus();});
 async function loadAccount(){
@@ -298,7 +306,7 @@ async function loadAccount(){
  if(!account.password_required){$('username-enabled').checked=!!account.username_enabled;$('web-username').value=account.username||'';renderUsernameSetting();$('api-key').textContent=account.api_key;$('setup-ssid').textContent=account.setup_ssid;$('device-name').value=account.device_name||account.hostname||'';renderOwner();renderMatter();await refresh();await api('/api/refresh',{});}
  }catch(e){if(e.status!==401)message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}
 }
-async function power(station,state){try{await api('/api/power',{station,state});message(()=>t('requested')+': '+(station==='all'?(state==='off'?t('turnOff'):t(state)):t('station')+' '+station+' · '+(state==='off'?t(current?.stations.find(s=>s.id===station)?.off_state||'sleep'):t(state))));await refresh();}catch(e){message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}}
+async function power(station,state){try{await api('/api/power',{station,state});commandFastUntil=Date.now()+30000;message(()=>t('requested')+': '+(station==='all'?(state==='off'?t('turnOff'):t(state)):t('station')+' '+station+' · '+(state==='off'?t(current?.stations.find(s=>s.id===station)?.off_state||'sleep'):t(state))));await refresh();}catch(e){message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}}
 $('add-station').addEventListener('click',()=>{captureDrafts();if(drafts.length>=16)return;const used=new Set(drafts.map(d=>d.id||d.slot));let slot=1;while(used.has(slot))slot++;const base=t('station')+' '+slot;let name=base,n=2;while(drafts.some(d=>d.name===name))name=base+' ('+(n++)+')';drafts.push({id:0,slot,key:'new-'+(++draftCounter),name,mac:''});drawDrafts();});
 $('login-form').addEventListener('submit',async event=>{event.preventDefault();try{await api('/api/login',{password:$('login-password').value,...(!$('login-username-label').hidden?{username:$('login-username').value}:{})});$('login-password').value='';$('login-username').value='';$('message').hidden=true;await loadAccount();}catch(e){message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}});
 $('password-form').addEventListener('submit',async event=>{event.preventDefault();if($('new-password').value!==$('confirm-password').value){message(()=>t('passwordMismatch'),true);return;}try{await api('/api/password',{password:$('new-password').value});$('new-password').value=$('confirm-password').value='';message(()=>t('passwordSaved'));await loadAccount();}catch(e){message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}});
@@ -313,17 +321,17 @@ $('all-on').addEventListener('click',()=>power('all','on'));$('all-sleep').addEv
 $('refresh').addEventListener('click',async()=>{try{await api('/api/refresh',{});message(()=>t('refreshQueued'));await refresh();}catch(e){message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}});
 $('scan').addEventListener('click',async()=>{try{await api('/api/scan',{});await refresh();}catch(e){message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}});
 $('config-form').addEventListener('submit',async event=>{
- event.preventDefault();if(configSaving)return;captureDrafts();const stations=drafts.map(d=>({id:d.id,name:d.name.trim(),mac:d.mac.trim(),alexa_compat:Boolean(d.alexa_compat),off_state:d.v1?'sleep':d.off_state||'sleep',
+ event.preventDefault();if(stationSaveBlocked(current))return;captureDrafts();const stations=drafts.map(d=>({id:d.id,name:d.name.trim(),mac:d.mac.trim(),alexa_compat:Boolean(d.alexa_compat),off_state:d.v1?'sleep':d.off_state||'sleep',
   ...(d.v1||current?.stations.some(s=>s.id===d.id&&s.bsid)?{bsid:d.v1?d.bsid.trim():''}:{}),
   ...(d.v1&&[0,1].includes(d.address_type)?{address_type:d.address_type}:{})}));
- configSaving=true;statusNeedsReload=true;configRevision++;let saved=false;if(current)render(current);
+ configSaveError=null;configSaving=true;statusNeedsReload=true;configRevision++;let saved=false;if(current)render(current);
  try{const result=await api('/api/config',{stations});saved=true;if(result.stations)initForm(result.stations);else formInitialized=false;
-  if(result.restarting){clearInterval(pollTimer);if(current){current.maintenance=true;render(current);}message(()=>t('matterSaved'));waitForBridgeRestart(()=>message(()=>t('restartReconnectFailed'),true),()=>{showLogin();pollTimer=setInterval(pollStatus,2500);});return;}
+  if(result.restarting){stopStatusPolling();if(current){current.maintenance=true;render(current);}message(()=>t('matterSaved'));waitForBridgeRestart(()=>message(()=>t('restartReconnectFailed'),true),()=>{showLogin();statusPollingEnabled=true;});return;}
   const data=await api(statusPath());statusNeedsReload=false;render(data);message(()=>t(current?.alexa_protocol==='matter'?'matterSaved':'saved'));
- }catch(e){if(!saved&&e.status)statusNeedsReload=false;message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}
+ }catch(e){if(!saved&&e.status)statusNeedsReload=false;configSaveError=e.code||'NETWORK_ERROR';renderConfigSaveError();}
  finally{configSaving=false;if(current)render(current);}
 });
-function holdNetworkRestart(key){networkChanging=true;clearInterval(pollTimer);clearTimeout(loadMatter.timer);message(()=>t(key));for(const node of document.querySelectorAll('button,input,select'))if(!['copy-key','reset-copy-key','logout'].includes(node.id))node.disabled=true;}
+function holdNetworkRestart(key){networkChanging=true;stopStatusPolling();clearTimeout(loadMatter.timer);message(()=>t(key));for(const node of document.querySelectorAll('button,input,select'))if(!['copy-key','reset-copy-key','logout'].includes(node.id))node.disabled=true;}
 $('home-network').addEventListener('click',async()=>{if(!confirm(t('returnHomeConfirm')))return;try{const result=await api('/api/network',{mode:'home'});if(result.restarting)holdNetworkRestart('returnHomeSaved');}catch(e){message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}});
 $('wifi').addEventListener('click' ,async()=>{if(!confirm(t('wifiConfirm')))return;try{await api('/api/wifi',{});holdNetworkRestart('wifiStarted');}catch(e){message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}});
 async function copyText(value){
@@ -381,7 +389,7 @@ $('ota-form').addEventListener('submit',async event=>{
    if(prep.raw_upload){xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.send(file);}
    else{const body=new FormData();body.append('firmware',file);xhr.send(body);}
   });
-  clearInterval(pollTimer);$('ota-status').textContent=t('otaDone');message(()=>t('otaDone'));prepared=false;clearTimeout(loadMatter.timer);waitForBridgeRestart(()=>{$('ota-status').textContent=t('otaReconnectFailed');message(()=>t('otaReconnectFailed'));});
+  stopStatusPolling();$('ota-status').textContent=t('otaDone');message(()=>t('otaDone'));prepared=false;clearTimeout(loadMatter.timer);waitForBridgeRestart(()=>{$('ota-status').textContent=t('otaReconnectFailed');message(()=>t('otaReconnectFailed'));});
  }catch(e){if(prepared){try{await api('/api/ota/cancel',{});}catch(_){}}$('ota-status').textContent=t(e.code||'NETWORK_ERROR');message(()=>t(e.code||'NETWORK_ERROR'),true);otaBusy=false;if(current)render(current);if($('matter-settings').open)loadMatter(false,true);}
 });
 
@@ -490,6 +498,29 @@ async function maintainBridge(action){
 $('bridge-restart').addEventListener('click',()=>maintainBridge('restart'));
 $('factory-reset').addEventListener('click',()=>maintainBridge('factory_preview'));
 $('reset-confirm').addEventListener('click',()=>maintainBridge('factory_reset'));
-function pollStatus(){if(Date.now()>=matterQuietUntil)refresh();}
-loadAccount();let pollTimer=setInterval(pollStatus,2500);
+let pollTimer, statusPollingEnabled=true, commandFastUntil=0;
+function canPollStatus(){
+ return statusPollingEnabled&&loggedIn&&!account?.password_required&&!document.hidden;
+}
+function stopStatusPolling(){
+ statusPollingEnabled=false;
+ clearTimeout(pollTimer);
+}
+function scheduleStatusPoll(){
+ clearTimeout(pollTimer);
+ if(!canPollStatus())return;
+ const now=Date.now();
+ const active=now<commandFastUntil||current?.scanning||
+  current?.stations.some(station=>station.pending||station.busy||(station.reachable&&station.observed==='booting'));
+ pollTimer=setTimeout(pollStatus,Math.max(active?2500:5000,matterQuietUntil-now));
+}
+function pollStatus(){
+ if(canPollStatus()&&Date.now()>=matterQuietUntil)refresh();
+ else scheduleStatusPoll();
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)clearTimeout(pollTimer);
+ else pollStatus();
+});
+loadAccount();
 </script></body></html>

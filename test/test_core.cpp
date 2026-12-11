@@ -6,12 +6,12 @@ void testGroupCommandSchedule() {
   using namespace bridge;
   StationState states[kStations]{};
   for (auto& s : states) request(s, Target::On, 100000, true);
-  for (unsigned i = 0; i < 4; ++i) recordRead(states[i], 0, 99000, "");
-  recordRead(states[7], 0, 40000, "");
+  for (unsigned i = 0; i < 4; ++i) recordRead(states[i], 0, 99000, StationError::None);
+  recordRead(states[7], 0, 40000, StationError::None);
   assert(selectStationCommand(states, 7, 100000) == 0);
   auto& real = states[0];
   real.pending = false;
-  finish(real, real.generation, true, 8, 102000, "");
+  finish(real, real.generation, true, 8, 102000, StationError::None);
   assert(preferGroupConfirmation(states, states[7], 104000));
   assert(!preferGroupConfirmation(states, states[1], 104000));
   assert(preferGroupConfirmation(states, states[1], 117000));
@@ -20,7 +20,7 @@ void testGroupCommandSchedule() {
   const int other = selectStationCommand(states, 7, 104000);
   assert(other == 7 && slowGroupCommand(states[other], 104000));
   assert(!preferGroupConfirmation(states, states[7], 132000));
-  recordRead(real, 11, 120000, "");
+  recordRead(real, 11, 120000, StationError::None);
   assert(real.commandConfirmed && !preferGroupConfirmation(states, states[7], 120000));
   const auto generation = states[14].generation;
   request(states[14], Target::On, 120001);
@@ -38,7 +38,7 @@ void testGroupRetrySchedule() {
   uint32_t now = 100000;
   for (unsigned i = 0; i < kStations; ++i) {
     std::strcpy(configs[i].mac, "C0:00:00:00:00:01");
-    if (i < 4) recordRead(states[i], 11, now, "");
+    if (i < 4) recordRead(states[i], 11, now, StationError::None);
     else request(states[i], Target::On, now, true);
   }
   unsigned cursor = 4;
@@ -49,7 +49,7 @@ void testGroupRetrySchedule() {
     const int read = selectStationRead(configs, states, refresh, readRetries, cursor, now, false, true);
     if (read >= 0) {
       now += 2000;
-      recordRead(states[read], 11, now, "");
+      recordRead(states[read], 11, now, StationError::None);
       cursor = (read + 1) % kStations;
     } else {
       auto& state = states[job];
@@ -60,7 +60,7 @@ void testGroupRetrySchedule() {
       now += 3200;
       const unsigned attempt = attempts[job]++;
       if (!deferGroupCommandRetry(state, state.generation, attempt, now + 800, true))
-        finish(state, state.generation, false, -1, now, "BLE_CONNECT_FAILED");
+        finish(state, state.generation, false, -1, now, StationError::ConnectFailed);
       cursor = (job + 1) % kStations;
     }
     for (unsigned i = 0; i < 4; ++i) assert(freshMeasurement(states[i], now));
@@ -97,9 +97,22 @@ void testStationReadSchedule() {
   assert(!retries[0].matches(states[0]));
   retries[0] = StationReadRetry{};
 
+  // Memory deferral is generation-bound and does not become a second attempt.
+  const uint32_t deferAt = 0xffffff00U;
+  assert(retries[0].deferForMemory(states[0],deferAt));
+  assert(!retries[0].pending && retries[0].matches(states[0]));
+  assert(!retries[0].due(deferAt+749) && retries[0].due(deferAt+750));
+  assert(selectStationRead(configs,states,refresh,retries,0,deferAt,false) == 1);
+  assert(selectStationRead(configs,states,refresh,retries,0,deferAt+750,false) == 0);
+  assert(!retries[0].deferForMemory(states[0],deferAt+750));
+  ++states[0].generation;
+  assert(!retries[0].matches(states[0]));
+  assert(retries[0].deferForMemory(states[0],400));
+  retries[0] = StationReadRetry{};
+
   // Power verification has priority and is the only read admitted in quiet mode.
-  recordRead(states[0], 0, 100, "");
-  recordRead(states[1], 0, 5000, "");
+  recordRead(states[0], 0, 100, StationError::None);
+  recordRead(states[1], 0, 5000, StationError::None);
   assert(selectStationRead(configs, states, refresh, retries, 1, 40000, false) == 0);
   retries[0].pending = true;
   retries[0].generation = states[0].generation;
@@ -110,7 +123,7 @@ void testStationReadSchedule() {
   assert(selectStationRead(configs, states, refresh, retries, 1, 40000, true) == -1);
   request(states[5], Target::On, 39000);
   states[5].pending = false;
-  finish(states[5], states[5].generation, true, -1, 39500, "");
+  finish(states[5], states[5].generation, true, -1, 39500, StationError::None);
   assert(selectStationRead(configs, states, refresh, retries, 1, 41000, true) == -1);
   assert(selectStationRead(configs, states, refresh, retries, 1, 41500, true) == 5);
   assert(selectStationRead(configs, states, refresh, retries, 1, 41500, false) == 5);
@@ -130,7 +143,7 @@ void testStationReadSchedule() {
       if (states[i].observed >= 0) assert(freshMeasurement(states[i], now));
     if (picked < 4 || retry.matches(state)) {
       retry.pending = false;
-      recordRead(state, picked < 4 ? 0 : -1, now, "");
+      recordRead(state, picked < 4 ? 0 : -1, now, StationError::None);
     } else {
       retry.pending = true;
       retry.generation = state.generation;
@@ -155,47 +168,47 @@ int main() {
   assert(std::strcmp(commandStatus(verification, 101), "queued") == 0);
   verification.pending = false; verification.busy = true;
   assert(std::strcmp(commandStatus(verification, 102), "sending") == 0);
-  finish(verification, verification.generation, true, 0, 200, "");
+  finish(verification, verification.generation, true, 0, 200, StationError::None);
   assert(verification.sent && !verification.commandConfirmed);
   assert(std::strcmp(commandStatus(verification, 201), "verifying") == 0);
   assert(readInterval(verification, 201) == 2000 && !hueTargetPending(verification, 201));
   assert(!hueOn(verification, 201)); // Do not extend the approved Alexa window.
-  finishRead(verification, verification.generation, 9, 1000, "", 0);
+  finishRead(verification, verification.generation, 9, 1000, StationError::None, 0);
   assert(!verification.commandConfirmed && measuredOn(verification)); // Starting is not steady ON.
-  finishRead(verification, verification.generation, 11, 2000, "", 0);
+  finishRead(verification, verification.generation, 11, 2000, StationError::None, 0);
   assert(verification.commandConfirmed && !awaitingConfirmation(verification, 2001));
   assert(readInterval(verification, 2001) == 15000);
   assert(std::strcmp(commandStatus(verification, 2001), "confirmed") == 0);
-  recordRead(verification, 0, 3000, ""); // Later external switching does not rewrite command history.
+  recordRead(verification, 0, 3000, StationError::None); // Later external switching does not rewrite command history.
   assert(verification.commandConfirmed && !measuredOn(verification));
   request(verification, Target::Sleep, 4000);
   assert(!verification.commandConfirmed);
   verification.pending = false; verification.busy = true;
-  finish(verification, verification.generation, true, 0, 4100, "");
+  finish(verification, verification.generation, true, 0, 4100, StationError::None);
   assert(verification.commandConfirmed && std::strcmp(commandStatus(verification, 4101), "confirmed") == 0);
   request(verification, Target::On, 5000);
   verification.pending = false; verification.busy = true;
-  finish(verification, verification.generation, true, -1, 5100, "BLE_READ_FAILED");
+  finish(verification, verification.generation, true, -1, 5100, StationError::ReadFailed);
   assert(awaitingConfirmation(verification, 5101) && !freshMeasurement(verification, 5101));
   assert(readInterval(verification, 5101) == 2000);
   assert(awaitingConfirmation(verification, 35099) && !awaitingConfirmation(verification, 35100));
-  finishRead(verification, verification.generation, 11, 35100, "", 0);
+  finishRead(verification, verification.generation, 11, 35100, StationError::None, 0);
   assert(!verification.commandConfirmed && std::strcmp(commandStatus(verification, 35101), "unconfirmed") == 0);
   assert(measuredOn(verification) && freshMeasurement(verification, 35101));
   request(verification, Target::Sleep, 36000);
   verification.pending = false; verification.busy = true;
-  finish(verification, verification.generation, false, -1, 36100, "BLE_CONNECT_FAILED");
+  finish(verification, verification.generation, false, -1, 36100, StationError::ConnectFailed);
   assert(std::strcmp(commandStatus(verification, 36101), "failed") == 0);
   assert(!awaitingConfirmation(verification, 36101));
   request(verification, Target::On, 0xffffff00U);
   verification.pending = false; verification.busy = true;
-  finish(verification, verification.generation, true, 9, 0xfffffff0U, "");
+  finish(verification, verification.generation, true, 9, 0xfffffff0U, StationError::None);
   assert(awaitingConfirmation(verification, 0x20));
-  finishRead(verification, verification.generation, 11, 0x20, "", 0);
+  finishRead(verification, verification.generation, 11, 0x20, StationError::None, 0);
   assert(verification.commandConfirmed);
   // Alexa may briefly expose an accepted in-flight goal; measurements stay real.
   StationState hue;
-  recordRead(hue, 0, 100, "");
+  recordRead(hue, 0, 100, StationError::None);
   assert(!hueTargetPending(hue, 150) && !hueOn(hue, 150));
   request(hue, Target::On, 200);
   const auto firstGeneration = hue.generation;
@@ -207,21 +220,21 @@ int main() {
   assert(!hueOn(hue, 30200)); // No indefinite target if worker is delayed/stuck.
   hue.pending = false; hue.busy = true;
   assert(hueOn(hue, 300));
-  finish(hue, hue.generation, true, 0, 400, "");
+  finish(hue, hue.generation, true, 0, 400, StationError::None);
   assert(!hueTargetPending(hue, 401) && !hueOn(hue, 401));
   request(hue, Target::On, 500); // A new request after completion can retry.
   assert(hue.generation != firstGeneration && hue.requestedMs == 500);
   hue.pending = false; hue.busy = true;
-  finish(hue, hue.generation, false, -1, 600, "BLE_CONNECT_FAILED");
+  finish(hue, hue.generation, false, -1, 600, StationError::ConnectFailed);
   assert(!hueTargetPending(hue, 601) && !freshMeasurement(hue, 601));
-  recordRead(hue, 11, 700, "");
+  recordRead(hue, 11, 700, StationError::None);
   request(hue, Target::Sleep, 800);
   assert(measuredOn(hue) && !hueOn(hue, 801));
   const auto sleepGeneration = hue.generation;
   request(hue, Target::On, 900);
   assert(hue.generation != sleepGeneration && hueOn(hue, 901));
   hue.pending = false; hue.busy = true;
-  finish(hue, hue.generation, true, 9, 1000, "");
+  finish(hue, hue.generation, true, 9, 1000, StationError::None);
   assert(!hueTargetPending(hue, 1001) && hueOn(hue, 1001));
   request(hue, Target::Sleep, 0xfffffff0U);
   assert(hueTargetPending(hue, 0x20) && !hueOn(hue, 0x20));
@@ -265,59 +278,59 @@ int main() {
   request(state, Target::On);
   assert(state.generation == old && !state.pending && state.busy);
   request(state, Target::Sleep);
-  finish(state, old, true, 0x08, 10, "");
+  finish(state, old, true, 0x08, 10, StationError::None);
   assert(state.pending && !state.sent && state.requested == Target::Sleep);
   assert(!state.commandConfirmed);
   state.pending = false;
-  finish(state, state.generation, false, -1, 20, "No connection");
-  assert(!state.sent && std::strcmp(state.error, "No connection") == 0);
+  finish(state, state.generation, false, -1, 20, StationError::ConnectFailed);
+  assert(!state.sent && state.error == StationError::ConnectFailed);
   assert(state.observed == 0x08); // Failed read does not invent a state.
   request(state, Target::Sleep);
   state.pending = false;
-  finish(state, state.generation, true, 0x00, 30, "");
+  finish(state, state.generation, true, 0x00, 30, StationError::None);
   assert(state.sent && state.lastSentMs == 30 && state.observedMs == 30);
   // Background measurements stay separate from requested targets.
   request(state, Target::On);
-  recordRead(state, 0x00, 100, "");
+  recordRead(state, 0x00, 100, StationError::None);
   assert(!measuredOn(state));
   assert(freshMeasurement(state, 110));
-  recordRead(state, 0x0b, 200, "");
+  recordRead(state, 0x0b, 200, StationError::None);
   assert(measuredOn(state) && freshMeasurement(state, 210));
-  recordRead(state, -1, 300, "BLE_CONNECT_FAILED");
+  recordRead(state, -1, 300, StationError::ConnectFailed);
   assert(state.observed == 0x0b && freshMeasurement(state, 301));
   assert(state.observedMs == 200 && state.readFailures == 1);
   assert(readInterval(state, 301) == 5000);
-  recordRead(state, -1, 5300, "BLE_CONNECT_FAILED");
+  recordRead(state, -1, 5300, StationError::ConnectFailed);
   assert(!freshMeasurement(state, 5301) && state.readFailures == 2);
   assert(state.observedMs == 200 && readInterval(state, 5301) == 30000);
-  recordRead(state, 0x0b, 5400, "");
-  assert(state.readFailures == 0 && !state.error[0] && freshMeasurement(state, 5401));
+  recordRead(state, 0x0b, 5400, StationError::None);
+  assert(state.readFailures == 0 && state.error == StationError::None && freshMeasurement(state, 5401));
   assert(readInterval(state, 5401) == 15000);
-  recordRead(state, 0x02, 400, "");
+  recordRead(state, 0x02, 400, StationError::None);
   assert(!measuredOn(state));
-  recordRead(state, 0x01, 500, "");
+  recordRead(state, 0x01, 500, StationError::None);
   assert(measuredOn(state));
   assert(!freshMeasurement(state, 60500));
-  recordRead(state, 0x00, 0xfffffff0U, "");
+  recordRead(state, 0x00, 0xfffffff0U, StationError::None);
   assert(freshMeasurement(state, 10)); // millis wraparound.
-  recordRead(state, -1, 20, "BLE_READ_FAILED");
+  recordRead(state, -1, 20, StationError::ReadFailed);
   assert(freshMeasurement(state, 21) && state.observedMs == 0xfffffff0U);
   assert(!freshMeasurement(state, 60000)); // Grace never extends the reading's age.
   StationState neverRead;
-  recordRead(neverRead, -1, 100, "BLE_CONNECT_FAILED");
+  recordRead(neverRead, -1, 100, StationError::ConnectFailed);
   assert(!freshMeasurement(neverRead, 101)); // No fake initial state.
-  for (unsigned i = 0; i < 300; ++i) recordRead(neverRead, -1, 200 + i, "BLE_CONNECT_FAILED");
+  for (unsigned i = 0; i < 300; ++i) recordRead(neverRead, -1, 200 + i, StationError::ConnectFailed);
   assert(neverRead.readFailures == 255); // Saturate instead of reviving after overflow.
   state.pending = false; state.busy = true;
-  finish(state, state.generation, true, -1, 70000, "BLE_READ_FAILED");
+  finish(state, state.generation, true, -1, 70000, StationError::ReadFailed);
   assert(!freshMeasurement(state, 70001) && !state.commandConfirmed && readInterval(state, 70001) == 2000);
   StationState replaced;
   replaced.reading = true;
   const auto oldRead = replaced.generation;
   ++replaced.generation; // Reassignment or a newer user command.
-  finishRead(replaced, oldRead, 0x0b, 100, "", 0);
+  finishRead(replaced, oldRead, 0x0b, 100, StationError::None, 0);
   assert(!replaced.reading && replaced.observed == -1);
-  finishRead(replaced, replaced.generation, 0x00, 200, "", 0);
+  finishRead(replaced, replaced.generation, 0x00, 200, StationError::None, 0);
   assert(freshMeasurement(replaced, 201) && replaced.observed == 0);
   std::cout << "Core tests passed (ON/SLEEP, validation, superseded commands, failures).\n";
 }

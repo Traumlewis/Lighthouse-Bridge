@@ -85,7 +85,9 @@ jobs:
           mkdir -p .tools
           curl -fsSL https://github.com/esp-rs/espup/releases/download/v0.19.0/espup-x86_64-unknown-linux-gnu -o .tools/espup
           chmod +x .tools/espup
-          .tools/espup install --targets esp32,esp32c3,esp32s3 --toolchain-version 1.97.0.0 --export-file .tools/rs-export.sh
+          .tools/espup install --targets esp32,esp32c3,esp32c6,esp32s3 --toolchain-version 1.97.0.0 --export-file .tools/rs-export.sh
+      - name: Prepare the size-optimized C6 SDK
+        run: python tools/prepare_c6_sdk.py
       - name: Build all supported boards
         run: |
           . .tools/rs-export.sh
@@ -98,11 +100,18 @@ jobs:
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board xiao-s3
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board c3-zero
           CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board s3-zero
-          for target in ESP32 ESP32C3 ESP32S3; do
+          for board in c6-devkitc-1 xiao-c6 c6-zero waveshare-c6-dev-kit c6-supermini; do
+            CARGO_BUILD_JOBS=2 python tools/build_rs_matter.py --board "$board"
+          done
+          for target in ESP32 ESP32C3 ESP32S3 ESP32C6; do
             g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_$target -I include test/test_gpio_buttons.cpp -o /tmp/lighthouse-gpio-$target
             /tmp/lighthouse-gpio-$target
             g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_$target -I include test/test_ota_targets.cpp -o /tmp/lighthouse-ota-$target
             /tmp/lighthouse-ota-$target
+          done
+          for profile in ARDUINO_XIAO_ESP32C6 ARDUINO_WAVESHARE_ESP32C6_ZERO; do
+            g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_ESP32C6 -D"$profile" -I include test/test_gpio_buttons.cpp -o /tmp/lighthouse-c6-gpio
+            /tmp/lighthouse-c6-gpio
           done
           for target in ESP32C3 ESP32S3; do
             g++ -std=c++11 -Wall -Wextra -Werror -DCONFIG_IDF_TARGET_$target -DARDUINO_XIAO_$target -I include test/test_gpio_buttons.cpp -o /tmp/lighthouse-xiao-gpio-$target

@@ -28,3 +28,15 @@ BOARDS = {
                     options=',USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=dio,FlashSize=4M,PSRAM=enabled',
                     define='ARDUINO_WAVESHARE_ESP32S3_ZERO'),
 }
+
+# These boards share the C6 SDK and the first 4 MiB of the physical flash.
+C6 = dict(family='ESP32-C6', chip=13, boot=0, target='riscv32imac-unknown-none-elf',
+          arduino='esp32c6', options=',CDCOnBoot=cdc,FlashMode=dio,FlashFreq=40,FlashSize=4M')
+BOARDS.update({
+    'c6-devkitc-1': dict(C6, label='Espressif ESP32-C6-DevKitC-1'),
+    'xiao-c6': dict(C6, label='Seeed Studio XIAO ESP32-C6', arduino='XIAO_ESP32C6',
+                    partition='default'),
+    'c6-zero': dict(C6, label='Waveshare ESP32-C6-Zero', define='ARDUINO_WAVESHARE_ESP32C6_ZERO'),
+    'waveshare-c6-dev-kit': dict(C6, label='Waveshare ESP32-C6-DEV-KIT'),
+    'c6-supermini': dict(C6, label='ESP32-C6 SuperMini'),
+})

@@ -7,7 +7,7 @@ void matterStatusRoute() {
   StatusSnapshot view;
   {
     Lock lock;
-    view.capture(configs,states,refreshRequested,found,includeDiscovery ? foundCount : 0,millis());
+    view.capture(configs,states,refreshRequested,found,includeDiscovery ? foundCount : 0,millis(),details);
     view.scanFinishedMs = scanFinishedMs;
     view.scanning = scanning || scanPending; view.foundTruncated = foundTruncated;
     view.maintenance = blePaused || portalRequested || otaPrepared;
@@ -35,7 +35,10 @@ void matterStatusRoute() {
   header["scan_finished_ms"] = view.scanFinishedMs; header["scan_truncated"] = view.foundTruncated;
   if (header.overflowed()) { fail(503,"OUT_OF_MEMORY"); return; }
   CountSink count; JsonStreamWriter counter(count);
-  if (!streamStatus(header,view,counter,true,details)) { view.clear(); fail(503,"OUT_OF_MEMORY"); return; }
+  if (!streamStatus(header,view,counter,true)) { view.clear(); fail(503,"OUT_OF_MEMORY"); return; }
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  const HttpDmaSample dma;
+#endif
   server.sendHeader("Cache-Control","no-store");
   server.setContentLength(count.size);
   server.send(200,"application/json; charset=utf-8","");
@@ -44,6 +47,22 @@ void matterStatusRoute() {
 #else
   JsonHttpSink sink;
 #endif
-  JsonStreamWriter writer(sink);
-  if (!streamStatus(header,view,writer,true,details)) server.client().stop();
+  bool complete;
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  if (details) {
+    // Batch the larger debug reply to reduce socket writes. Keep the
+    // same transport pacing, DMA guard and response deadline.
+    JsonSinkRef target(sink);
+    StatusWriter<JsonSinkRef,512> writer(target);
+    complete = streamStatus(header,view,writer,true);
+  } else
+#endif
+  {
+    JsonStreamWriter writer(sink);
+    complete = streamStatus(header,view,writer,true);
+  }
+  if (!complete) server.client().stop();
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  dma.report(details ? HttpDmaRoute::FullStatus : HttpDmaRoute::CompactStatus,count.size,complete);
+#endif
 }

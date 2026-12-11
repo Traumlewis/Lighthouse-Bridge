@@ -2,7 +2,7 @@
   "name": "lighthouse-bridge-tests",
   "private": true,
   "scripts": {
-    "test": "node test/serial_info.cjs && node test/wifi_portal.cjs && node test/matter_info.cjs && node test/matter_ui.cjs && node test/matter_dashboard.cjs && node test/rs_dashboard_preferences.cjs && node test/rs_account_preferences.cjs && node test/rs_local_mode.cjs && node test/rs_setup_reboot.cjs && node test/rs_gpio_buttons.cjs && node test/rs_owner_maintenance.cjs && node test/rs_board_selection.cjs && node test/dashboard_demo.cjs && node test/rs_v1.cjs",
+    "test": "node test/serial_info.cjs && node test/wifi_portal.cjs && node test/matter_info.cjs && node test/matter_ui.cjs && node test/matter_dashboard.cjs && node test/rs_dashboard_preferences.cjs && node test/rs_account_preferences.cjs && node test/rs_local_mode.cjs && node test/rs_setup_reboot.cjs && node test/rs_gpio_buttons.cjs && node test/rs_owner_maintenance.cjs && node test/rs_board_selection.cjs && node test/dashboard_demo.cjs && node test/rs_v1.cjs && node test/rs_status_polling.cjs && node test/rs_station_rename.cjs",
     "test:usb": "node test/serial_info.cjs"
   },
   "devDependencies": {

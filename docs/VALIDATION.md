@@ -479,10 +479,30 @@ truncated. The commissioning window stayed closed in this excerpt.
 - For more flash space, use the linker map to look for removable library code.
   Evaluate task-stack changes after measuring pairing, OTA and station control.
 - On the C3, capture free internal heap and the largest contiguous internal
-  heap block when `BLE_NO_MEMORY` occurs. Keep local allocation failures
-  distinguishable from station connection timeouts. If the samples show a
-  recurring pattern, evaluate a short, bounded deferral for the affected
-  attempts while preserving measured status and existing retry limits.
+  heap and DMA-capable blocks when `BLE_NO_MEMORY` occurs. The 0.1.52
+  guard skips creating the BLE client below 4,096 bytes free or a largest
+  block below 212 bytes on C3 (84-byte client from the ELF plus 128 bytes).
+  The archived 0.1.50 serial log shows one guarded attempt during the group
+  command and two during subsequent background reads, all for test
+  addresses. Nearby allocation failures and the 15-second snapshots do
+  not identify which guard condition fired.
+  A passive 100-second 0.1.52 C3 SuperMini check on December 2 had seven
+  samples with 23,116–23,140 bytes free and a largest internal/DMA block
+  of 11,764 bytes. Each real station yielded three successful reads.
+  The test addresses logged 28 connection timeouts, and there were no
+  new `BLE_NO_MEMORY` events or allocator-hook increments. The sign-in
+  endpoint returned HTTP 200 after the check.
+  Log the values at the guard and distinguish local deferral from a peer
+  timeout before trialing bounded deferrals. Preserve measured status and
+  the existing retry limits.
+
+### Platform idea for later: Raspberry Pi Pico 2 W
+
+The Pico 2 W and Pico 2 W with headers can share a firmware target.
+For a future USB/UF2 prototype, start with Embassy and CYW43. Verify
+that a real base station can be read and switched over BLE while the
+local dashboard responds over Wi-Fi. Evaluate Matter and measure RAM
+under concurrent Wi-Fi, BLE and Matter traffic before adding support.
 
 ## LH-Bridge 0.1.36: C3 commissioning crash workaround
 

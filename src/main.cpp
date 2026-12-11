@@ -60,7 +60,7 @@ const char* identifyResult = nullptr;
 #define LH_SHA_FINISH mbedtls_sha256_finish_ret
 #endif
 
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
+#if defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32C6)
 #define LH_BOOT_PIN 9
 #else
 #define LH_BOOT_PIN 0
@@ -145,6 +145,30 @@ struct Lock {
 
 uint32_t matterDataFree() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
 uint32_t matterDataLargest() { return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+enum class HttpDmaRoute : uint8_t { Dashboard, CompactStatus, FullStatus };
+struct HttpDmaSample {
+  const uint32_t before = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  const uint32_t failures = lh_rs_allocation_failures();
+  void report(HttpDmaRoute route, size_t bytes, bool complete) const {
+    const uint32_t after = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    const uint32_t minimum = std::min(before,std::min(after,server.minimumPacedDmaBlock()));
+    const uint32_t failed = lh_rs_allocation_failures() - failures;
+    const uint32_t now = millis();
+    static uint32_t last[3]{};
+    static const char* const names[] = {"dashboard","status_compact","status_full"};
+    const unsigned index = static_cast<unsigned>(route);
+    if (complete && !failed && minimum >= 2048 && last[index] && now - last[index] < 10000) return;
+    last[index] = now;
+    char line[176];
+    snprintf(line,sizeof(line),
+             "HTTP DMA: route=%s bytes=%u complete=%u before=%u minimum=%u after=%u alloc_failures=%u\n",
+             names[index],static_cast<unsigned>(bytes),static_cast<unsigned>(complete),
+             before,minimum,after,failed);
+    Serial.print(line);
+  }
+};
+#endif
 struct JsonHttpSink {
   bool paced;
   explicit JsonHttpSink(bool pace = false) : paced(pace) {}
@@ -158,6 +182,18 @@ void restartBridge() {
   // rs-matter commits every persistence mutation before acknowledging it.
   ESP.restart();
 }
+// Share the ArduinoJson serializer between HTTP, NVS and USB output.
+__attribute__((noinline)) bool writeJsonDocument(const JsonDocument& doc, JsonStreamWriter& writer) {
+  serializeJson(doc,writer);
+  return writer.flush();
+}
+void sendSerialJson(const char* label, const JsonDocument& doc) {
+  Serial.print(label);
+  Print& output = Serial;
+  JsonStreamWriter writer(output);
+  writeJsonDocument(doc,writer);
+  Serial.println();
+}
 void sendJson(int code, const JsonDocument& doc) {
   if (doc.overflowed()) {
     server.sendHeader("Cache-Control", "no-store");
@@ -168,8 +204,7 @@ void sendJson(int code, const JsonDocument& doc) {
   server.setContentLength(measureJson(doc));
   server.send(code,"application/json; charset=utf-8","");
   JsonHttpSink sink; JsonStreamWriter writer(sink);
-  serializeJson(doc,writer);
-  if (!writer.flush()) server.client().stop();
+  if (!writeJsonDocument(doc,writer)) server.client().stop();
 }
 void fail(int code, const char* message) {
   StaticJsonDocument<256> doc;
@@ -302,21 +337,21 @@ void logBleFailure(unsigned slot, const char* error, int code, unsigned attempt,
 }
 
 #include "rs_station_info.h"
-bool accessV1Power(NimBLEClient* client, uint32_t bsid, const Target* target, int& observed, char* error) {
+bool accessV1Power(NimBLEClient* client, uint32_t bsid, const Target* target, int& observed, StationError& error) {
   NimBLERemoteCharacteristic* power = nullptr;
   for (auto* service : client->getServices()) {
     power = service->getCharacteristic(NimBLEUUID(uint16_t{0xcb01}));
     if (power) break;
   }
   if (!power || (target && !power->canWriteNoResponse() && !power->canWrite())) {
-    strcpy(error,"POWER_CHARACTERISTIC_MISSING");
+    error = StationError::PowerCharacteristicMissing;
     return false;
   }
   if (target) {
     uint8_t command[20];
     v1PowerCommand(command,bsid,*target == Target::On);
     if (!power->writeValue(command,sizeof(command),!power->canWriteNoResponse())) {
-      strcpy(error,"BLE_WRITE_FAILED");
+      error = StationError::WriteFailed;
       return false;
     }
     // Let the peripheral receive the write before disconnecting.
@@ -327,26 +362,39 @@ bool accessV1Power(NimBLEClient* client, uint32_t bsid, const Target* target, in
     const auto value = power->readValue(&completed);
     if (completed != -2) observed = v1Readback(value.data(),value.size());
   }
-  if (observed < 0) strcpy(error,"BLE_READ_FAILED");
+  if (observed < 0) error = StationError::ReadFailed;
   return target || observed >= 0;
 }
-bool accessPower(const StationConfig& config, const Target* target, int& observed, char* error, int& bleError
+bool accessPower(const StationConfig& config, const Target* target, int& observed, StationError& error, int& bleError
                  , bool identify = false, bool info = false
                  ) {
   waitForBleCleanup();
   bleError = 0;
-  if (matterDataFree() < 4096 || matterDataLargest() < sizeof(NimBLEClient)+128) {
-    strcpy(error,"BLE_NO_MEMORY"); bleError = BLE_HS_ENOMEM; return false;
+  constexpr uint32_t minimumFree = 4096;
+  constexpr uint32_t minimumLargest = sizeof(NimBLEClient) + 128;
+  const uint32_t free = matterDataFree();
+  const uint32_t largest = matterDataLargest();
+  if (free < minimumFree || largest < minimumLargest) {
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    // Arduino Print::printf can allocate for a line this long.
+    char sample[176];
+    const uint32_t dma = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    snprintf(sample, sizeof(sample),
+             "BLE_NO_MEMORY guard: station=%u free_internal=%u largest_internal=%u largest_dma=%u required_free=%u required_largest=%u\n",
+             config.id, free, largest, dma, minimumFree, minimumLargest);
+    Serial.print(sample);
+#endif
+    error = StationError::NoMemory; bleError = BLE_HS_ENOMEM; return false;
   }
   NimBLEClient* client = NimBLEDevice::createClient();
-  if (!client) { strcpy(error, "BLE_NO_CLIENT"); return false; }
+  if (!client) { error = StationError::NoClient; return false; }
   // The host retries HCI 0x3e before exposing a failed connection to the worker.
   // Explicitly bound nested retries; NimBLE 2.x expects milliseconds here.
   client->setConnectTimeout(3000);
   client->setConnectRetries(1);
   bool ok = false;
   if (!client->connect(NimBLEAddress(std::string(config.mac), config.addressType))) {
-    strcpy(error, "BLE_CONNECT_FAILED");
+    error = StationError::ConnectFailed;
   } else if (config.bsid && !info) {
     ok = accessV1Power(client,config.bsid,target,observed,error);
   } else {
@@ -361,21 +409,21 @@ bool accessPower(const StationConfig& config, const Target* target, int& observe
       const uint8_t flash = 1;
       if (light && (light->canWrite() || light->canWriteNoResponse())) {
         ok = light->writeValue(&flash, 1, light->canWrite());
-        if (!ok) strcpy(error, "BLE_WRITE_FAILED");
-      } else strcpy(error, "IDENTIFY_UNSUPPORTED");
+        if (!ok) error = StationError::WriteFailed;
+      } else error = StationError::IdentifyUnsupported;
       if (!ok) bleError = client->getLastError();
       NimBLEDevice::deleteClient(client);
       return ok;
     }
     auto* power = service ? service->getCharacteristic(kPower) : nullptr;
     if (!power || (target && !power->canWriteNoResponse() && !power->canWrite())) {
-      strcpy(error, "POWER_CHARACTERISTIC_MISSING");
+      error = StationError::PowerCharacteristicMissing;
     } else {
       ok = !target;
       if (target) {
         const uint8_t command = static_cast<uint8_t>(*target); // ON/SLEEP; rs-matter also supports explicit STANDBY.
         ok = power->writeValue(&command, 1, !power->canWriteNoResponse());
-        if (!ok) strcpy(error, "BLE_WRITE_FAILED");
+        if (!ok) error = StationError::WriteFailed;
       }
       if (ok && power->canRead()) {
         if (target) vTaskDelay(pdMS_TO_TICKS(250));
@@ -383,7 +431,7 @@ bool accessPower(const StationConfig& config, const Target* target, int& observe
         if (value.size() > 0) observed = static_cast<uint8_t>(value[0]);
       }
       if (ok && observed < 0) {
-        strcpy(error, "BLE_READ_FAILED");
+        error = StationError::ReadFailed;
         if (!target) ok = false;
       }
     }
@@ -432,6 +480,10 @@ void bleWorker(void*) {
     bool doScan = false;
     bool readOnly = false;
     bool retryRead = false;
+    bool manualRead = false;
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    bool confirmationRead = false;
+#endif
     bool identify = false, info = false;
     {
       Lock lock;
@@ -490,7 +542,12 @@ void bleWorker(void*) {
         auto& state = states[selected];
         generation = state.generation;
         if (readOnly) {
-          retryRead = readRetries[selected].matches(state);
+          const auto& retry = readRetries[selected];
+          retryRead = retry.pending && retry.matches(state);
+          manualRead = refreshRequested[selected] || (retryRead && retry.manuallyRequested);
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+          confirmationRead = awaitingConfirmation(state,now);
+#endif
           refreshRequested[selected] = false;
           state.reading = true;
         }
@@ -500,7 +557,7 @@ void bleWorker(void*) {
     }
     if (doScan) discoverStations();
     if (selected >= 0) {
-      char error[96]{};
+      StationError error = StationError::None;
       int observed = -1;
       bool sent = false;
       int bleError = 0;
@@ -516,7 +573,7 @@ void bleWorker(void*) {
             }
           }
         }
-        identifyResult = completed ? "" : info ? "STATION_INFO_FAILED" : !strcmp(error, "IDENTIFY_UNSUPPORTED")
+        identifyResult = completed ? "" : info ? "STATION_INFO_FAILED" : error == StationError::IdentifyUnsupported
                          ? "IDENTIFY_UNSUPPORTED" : "IDENTIFY_FAILED";
         identifySlot = -1;
       } else
@@ -549,32 +606,42 @@ void bleWorker(void*) {
           if (ok) {
             Serial.printf("Station %d: read OK, worker_attempt=%u, observed=%d\n",
                           config.id, retryRead ? 2U : 1U, observed);
-          } else {
-            logBleFailure(config.id, error, bleError, retryRead ? 1U : 0U, config.addressType);
           }
         }
         bool becameConfirmed = false;
+        bool memoryDeferred = false;
         {
           Lock lock;
           auto& state = states[selected];
           state.reading = false;
-          if (state.generation != generation) retry.pending = false;
+          if (state.generation != generation) retry = StationReadRetry{};
           else if (mayRead) {
             const uint32_t now = millis();
-            if (!retryRead && !ok) {
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+            memoryDeferred = error == StationError::NoMemory && !remoteOnly &&
+                             !manualRead && !confirmationRead && retry.deferForMemory(state,now);
+#endif
+            if (memoryDeferred) {
+              // Keep the worker attempt and reuse any recovery scan already performed.
+              if (retryRead) retry.recoverAddress = false;
+            } else if (!retryRead && !ok) {
               // Give other due stations the radio before the second attempt.
+              if (!retry.matches(state)) retry = StationReadRetry{};
               retry.generation = generation;
               retry.dueMs = now + 350 + esp_random() % 301;
               retry.pending = true;
               retry.recoverAddress = bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT);
+              retry.manuallyRequested = manualRead;
             } else {
-              retry.pending = false;
+              retry = StationReadRetry{};
               const bool wasConfirmed = state.commandConfirmed;
               finishRead(state, generation, observed, now, error, bleError);
               becameConfirmed = !wasConfirmed && state.commandConfirmed;
             }
           }
         }
+        if (memoryDeferred) Serial.printf("Station %u: background BLE read deferred for RAM\n",config.id);
+        else if (mayRead && !ok) logBleFailure(config.id, stationErrorName(error), bleError, retryRead ? 1U : 0U, config.addressType);
         if (becameConfirmed) Serial.printf("Station %d: command target confirmed, observed=%d\n", config.id, observed);
       } else {
       bool retryDeferred = false;
@@ -584,10 +651,10 @@ void bleWorker(void*) {
           refreshRetryAddress(config);
           { Lock lock; if (states[selected].generation != generation) break; }
         }
-        error[0] = '\0';
+        error = StationError::None;
         sent = accessPower(config, &target, observed, error, bleError);
         if (sent) break;
-        logBleFailure(config.id, error, bleError, attempt, config.addressType);
+        logBleFailure(config.id, stationErrorName(error), bleError, attempt, config.addressType);
         if (attempt + 1 < kCommandAttempts) {
           recoverCommandAddress = bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT);
           const uint32_t backoff = 600 * (attempt + 1) + esp_random() % 301;
@@ -609,7 +676,7 @@ void bleWorker(void*) {
           confirmed = states[selected].commandConfirmed && states[selected].generation == generation;
         }
         Serial.printf("Station %d: %s, %s, observed=%d, confirmed=%s\n", config.id,
-                      targetName(target), sent ? "sent" : error, observed, confirmed ? "true" : "false");
+                      targetName(target), sent ? "sent" : stationErrorName(error), observed, confirmed ? "true" : "false");
       }
       }
       cursor = (selected + 1) % kStations;
@@ -892,6 +959,7 @@ void configureRoutes() {
       server.sendHeader("Retry-After","2");
       fail(503,"BLE_BUSY"); return;
     }
+    const HttpDmaSample dma;
 #endif
     server.sendHeader("Cache-Control", "private, no-cache");
     server.sendHeader("ETag", WEB_UI_ETAG);
@@ -905,6 +973,7 @@ void configureRoutes() {
     server.send(200, "text/html; charset=utf-8", "");
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
     const size_t sent = server.writeBytes(WEB_UI_GZIP, sizeof(WEB_UI_GZIP), true);
+    dma.report(HttpDmaRoute::Dashboard,sizeof(WEB_UI_GZIP),sent == sizeof(WEB_UI_GZIP));
 #else
     const size_t sent = server.writeBytes(WEB_UI_GZIP, sizeof(WEB_UI_GZIP));
 #endif
@@ -944,8 +1013,8 @@ void configureRoutes() {
     const String nextName = name;
     doc.clear(); doc["salt"] = webSalt; doc["hash"] = webHash;
     doc["username_enabled"] = enabled; doc["username"] = nextName;
-    String record; serializeJson(doc,record);
-    if (doc.overflowed() || prefs.putString("web_auth",record) != record.length()) { fail(500,"SAVE_FAILED"); return; }
+    String record;
+    if (!makeJsonRecord(record,doc) || prefs.putString("web_auth",record) != record.length()) { fail(500,"SAVE_FAILED"); return; }
     webUsernameEnabled = enabled; webUsername = nextName;
     for (auto& session : sessions) session.token = "";
     issueSession(false);
@@ -1019,8 +1088,8 @@ void configureRoutes() {
       auto item=records.createNestedObject();item["pin"]=binding.pin;
       item["action"]=binding.action==ButtonAction::AllOn?"all_on":binding.action==ButtonAction::AllOff?"all_off":"disabled";
     }
-    String record;serializeJson(records,record);
-    if (prefs.putString("gpio_buttons",record)!=record.length()) { fail(500,"SAVE_FAILED");return; }
+    String record;
+    if (!makeJsonRecord(record,doc) || prefs.putString("gpio_buttons",record)!=record.length()) { fail(500,"SAVE_FAILED");return; }
     for (auto& old:gpioButtons) if(old.pin>=0) pinMode(old.pin,INPUT);
     for(unsigned i=0;i<2;++i) gpioButtons[i]=proposed[i];
     applyButtonPins();doc.clear();doc["saved"]=true;sendJson(200,doc);
@@ -1053,8 +1122,8 @@ void configureRoutes() {
     if (hash.length() != 64) { fail(500, "PASSWORD_HASH_FAILED"); return; }
     doc.clear(); doc["salt"] = salt; doc["hash"] = hash;
     doc["username_enabled"] = webUsernameEnabled; doc["username"] = webUsername;
-    String record; serializeJson(doc, record);
-    if (prefs.putString("web_auth", record) != record.length()) { fail(500, "SAVE_FAILED"); return; }
+    String record;
+    if (!makeJsonRecord(record,doc) || prefs.putString("web_auth", record) != record.length()) { fail(500, "SAVE_FAILED"); return; }
     webSalt = salt; webHash = hash;
     for (auto& session : sessions) session.token = "";
     issueSession(false);
@@ -1163,7 +1232,7 @@ void emitDeviceInfo() {
   const bool networkAvailable = localWifiMode ? localApReady : WiFi.status() == WL_CONNECTED;
   if (networkAvailable) doc["url"] = "http://" + bridgeAddress().toString() + "/";
   else doc["url"] = nullptr;
-  Serial.print("LH_INFO "); serializeJson(doc, Serial); Serial.println();
+  sendSerialJson("LH_INFO ",doc);
 }
 
 void emitWifiInfo() {
@@ -1187,7 +1256,7 @@ void emitWifiInfo() {
   doc["last_reason"] = wifiApReason.load();
   doc["free_data_heap"] = matterDataFree(); doc["largest_data_block"] = matterDataLargest();
   memset(&config,0,sizeof(config));
-  Serial.print("LH_WIFI_INFO "); serializeJson(doc,Serial); Serial.println();
+  sendSerialJson("LH_WIFI_INFO ",doc);
 }
 void processSerial() {
   static char line[80]; static unsigned length = 0; static bool overflow = false;
@@ -1433,13 +1502,6 @@ void setup() {
   wifiManager.setMenu(portalMenu,4);
   wifiManager.setCustomMenuHTML(kLocalWifiMenu);
   wifiManager.setHostname(hostname);
-  wifiManager.setCustomHeadElement("<meta name='color-scheme' content='dark'><style>"
-    "body{margin:0;background:#101817;color:#edf5ef;font:16px/1.5 system-ui,sans-serif}"
-    ".wrap{display:block;box-sizing:border-box;min-width:0;width:calc(100% - 32px);max-width:560px;margin:32px auto;padding:24px;background:#1b2624;border:1px solid #33433f;border-radius:16px}"
-    "h1{letter-spacing:-1px}a{color:#c2f78c}a:hover{color:#edf5ef}.q{filter:invert(1)}button,input,select{box-sizing:border-box;font:inherit;border-radius:10px;padding:12px}"
-    "button{background:#c2f78c;color:#15210f;border:1px solid #c2f78c;font-weight:600}"
-    "input,select{background:#101817;color:#edf5ef;border:1px solid #33433f}.msg{background:#1b2624;border-radius:10px}"
-    "input:focus,button:focus{outline:2px solid #c2f78c;outline-offset:2px}</style>");
   wifiManager.setCustomHeadElement(kRsWifiPortalHead);
   wifiManager.setConfigPortalBlocking(false);
   wifiManager.setConnectTimeout(20);

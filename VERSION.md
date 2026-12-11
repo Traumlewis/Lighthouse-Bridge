@@ -1,5 +1,57 @@
 # Version history
 
+## ESP32-C6 board profiles — LH-Bridge 0.1.64
+
+- Add profiles for the Espressif DevKitC-1, Seeed XIAO, Waveshare
+  C6-Zero and C6-DEV-KIT, and C6 SuperMini with the existing OTA/NVS layout.
+- Rebuild a pinned C6 SDK for size and use compact software SHA-2 and AES
+  implementations. Verify register helper placement and chip-specific images.
+
+## Smaller station settings records — LH-Bridge 0.1.64
+
+- Omit default station options from the flash record to reduce storage
+  pressure when saving multiple edits. Continue loading existing records
+  and returning the full options in the API.
+
+## Station settings save availability — LH-Bridge 0.1.63
+
+- Keep Save available when the last dashboard status still shows BLE
+  activity. Display the bridge's rejection next to Save and retain edits.
+
+## Batched full status transfers — LH-Bridge 0.1.62
+
+- Use 512-byte serialization blocks for full C3 status responses.
+  Keep compact status and dashboard transfers unchanged.
+
+## Lower overlap during full C3 status transfers — LH-Bridge 0.1.61
+
+- Trialed a one-second pause for new routine reads during full C3 status
+  responses. The trial still showed low DMA blocks and was superseded.
+
+## C3 memory-pressure trial — LH-Bridge 0.1.60
+
+- Defer an ordinary background BLE read once for 750 ms when the existing
+  memory guard rejects it before opening a client.
+- Sample the largest free DMA block before, during and after dashboard
+  and status transfers on C3.
+
+## Lower dashboard polling load — LH-Bridge 0.1.59
+
+- Poll status every five seconds when idle and pause automatic status reads
+  in hidden tabs. Refresh on return and after power commands, with a shorter
+  interval while a command or scan is active.
+
+## Smaller firmware images — LH-Bridge 0.1.58
+
+- Omit embedded Rust panic source locations. Retain the fault handler, typed
+  diagnostics, and separate ELF binaries for crash investigation.
+
+## Lower RAM use during station control — LH-Bridge 0.1.57
+
+- Store fixed station error codes and render the existing error strings on demand.
+- Log internal heap and DMA block sizes at the C3 BLE memory guard.
+- Capture only the fields needed for compact dashboard status requests.
+
 ## Lighthouse V1 trial — LH-Bridge 0.1.56
 
 - Discover HTC Vive base stations and configure them alongside Lighthouse V2.

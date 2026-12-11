@@ -27,6 +27,7 @@ def validate_cache_safe_symbols(nm_output, family='ESP32'):
                         0x40080000 <= address < 0x400A0000)
         if family=='ESP32-C3': safe_address=0x40000000<=address<0x40080000 or 0x4037C000<=address<0x403E0000
         elif family=='ESP32-S3': safe_address=0x40000000<=address<0x40060000 or 0x40370000<=address<0x403E0000
+        elif family=='ESP32-C6': safe_address=0x40000000<=address<0x40050000 or 0x40800000<=address<0x40880000
         elif family!='ESP32': raise ValueError('Unknown chip family')
         if kind not in ('T', 'A') or not safe_address:
             raise ValueError(f'Unsafe cache-off symbol: {name} at {address:#x} ({kind})')
@@ -60,6 +61,9 @@ def validate_diagnostics_symbols(nm_output, family='ESP32'):
                         0x3FF80000 <= address < 0x40000000 and kind in ('b', 'B', 'd', 'D', 'r', 'R'))
                 if family in ('ESP32-C3','ESP32-S3'):
                     safe=(0x40370000<=address<0x403E0000 and kind in ('t','T') if key=='allocation_failed_hook' else 0x3FC80000<=address<0x3FD00000 and kind in ('b','B','d','D','r','R'))
+                elif family == 'ESP32-C6':
+                    expected_kinds = ('t', 'T') if key == 'allocation_failed_hook' else ('b', 'B', 'd', 'D', 'r', 'R')
+                    safe = 0x40800000 <= address < 0x40880000 and kind in expected_kinds
                 elif family!='ESP32': raise ValueError('Unknown chip family')
                 if not safe:
                     raise ValueError(f'Unsafe allocation diagnostic symbol: {key} at {address:#x}')
@@ -88,3 +92,9 @@ def validate_wifi_manager_portal(nm_output, family):
     writer = 'esp_ota_write' if family == 'ESP32-C3' else '_ZN11UpdateClass12_writeBufferEv'
     if not re.search(rf'\b[tT] {writer}(?:\$[^\s]+|\.[^\s]+)?$', nm_output, re.MULTILINE):
         raise ValueError('Missing regular firmware OTA writer')
+
+
+def validate_riscv_register_helpers(nm_output):
+    helpers = re.findall(r'^([0-9a-fA-F]+) [tT] (__riscv_(?:save|restore)_\d+)$', nm_output, re.M)
+    if len(helpers) != 26 or any(not 0x40800000 <= int(address, 16) < 0x40880000 for address, _ in helpers):
+        raise ValueError('C6 register save/restore helpers must all reside in IRAM')

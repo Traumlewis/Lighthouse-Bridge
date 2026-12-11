@@ -14,10 +14,30 @@ struct StatusDiscovery {
 };
 struct StatusStation {
   StationConfig config;
-  StationReading state;
-  bool readQueued;
-  // The allocation also owns the NUL-terminated error text after this record.
-  const char* error() const { return reinterpret_cast<const char*>(this + 1); }
+  int observed;
+  Target requested;
+  StationError error;
+  bool hasRequest, pending, busy, reachable;
+
+  StatusStation(const StationConfig& config, const StationState& state, uint32_t now)
+    : config(config), observed(state.observed), requested(state.requested),
+      error(state.error), hasRequest(state.hasRequest), pending(state.pending),
+      busy(state.busy), reachable(freshMeasurement(state,now)) {}
+};
+struct StatusStationDetails : StatusStation {
+  uint32_t lastReadAttemptMs, requestedMs, lastSentMs, observedMs;
+  const char* command;
+  int bleError;
+  uint8_t readFailures;
+  bool reading, readQueued, huePending, sent, commandConfirmed;
+
+  StatusStationDetails(const StationConfig& config, const StationState& state,
+                       bool queued, uint32_t now)
+    : StatusStation(config,state,now), lastReadAttemptMs(state.lastReadAttemptMs),
+      requestedMs(state.requestedMs), lastSentMs(state.lastSentMs), observedMs(state.observedMs),
+      command(commandStatus(state,now)), bleError(state.bleError), readFailures(state.readFailures),
+      reading(state.reading), readQueued(queued), huePending(hueTargetPending(state,now)),
+      sent(state.sent), commandConfirmed(state.commandConfirmed) {}
 };
 struct StatusAllocator {
   void* (*allocate)(size_t) = std::malloc;
@@ -29,7 +49,7 @@ struct StatusSnapshot {
   unsigned foundCount = 0;
   uint32_t now = 0, scanFinishedMs = 0;
   bool scanning = false, foundTruncated = false, maintenance = false;
-  bool valid = true;
+  bool valid = true, details = true;
   StatusAllocator allocator;
   explicit StatusSnapshot(StatusAllocator memory = {}) : allocator(memory) {}
   StatusSnapshot(const StatusSnapshot&) = delete;
@@ -42,24 +62,22 @@ struct StatusSnapshot {
     }
     foundCount = 0; valid = false;
   }
-  template<class T> T* make() {
+  template<class T, class... Args> T* make(const Args&... args) {
     void* storage = allocator.allocate(sizeof(T));
-    return storage ? new(storage) T{} : nullptr;
+    return storage ? new(storage) T(args...) : nullptr;
   }
   // Caller holds the state lock. No IO or borrowed mutable strings.
   bool capture(const StationConfig* configs, const StationState* states,
                const bool* queued, const StatusDiscovery* discovered,
-               unsigned count, uint32_t uptime) {
+               unsigned count, uint32_t uptime, bool includeDetails = true) {
     clear();
     if (count > kStations) return false;
-    now = uptime; foundCount = count;
+    now = uptime; foundCount = count; details = includeDetails;
     for (unsigned i = 0; i < kStations; ++i) {
       if (configs[i].id) {
-        const size_t errorBytes = std::strlen(states[i].error) + 1;
-        void* storage = allocator.allocate(sizeof(StatusStation) + errorBytes);
-        if (!storage) { clear(); return false; }
-        stations[i] = new(storage) StatusStation{configs[i], states[i], queued[i]};
-        std::memcpy(static_cast<char*>(storage) + sizeof(StatusStation), states[i].error, errorBytes);
+        if (details) stations[i] = make<StatusStationDetails>(configs[i],states[i],queued[i],now);
+        else stations[i] = make<StatusStation>(configs[i],states[i],now);
+        if (!stations[i]) { clear(); return false; }
       }
       if (i < count) {
         found[i] = make<StatusDiscovery>();
@@ -70,7 +88,7 @@ struct StatusSnapshot {
     valid = true; return true;
   }
 };
-constexpr size_t kMaxStatusStationBytes = sizeof(StatusStation) + sizeof(StationState::error);
+constexpr size_t kMaxStatusStationBytes = sizeof(StatusStationDetails);
 static_assert(kMaxStatusStationBytes <= 256, "Bound each data-heap allocation");
 static_assert(sizeof(StatusDiscovery) <= 256, "Bound discovery allocation");
 static_assert(sizeof(StatusSnapshot) <= 512, "Keep snapshot metadata on stack");
@@ -108,44 +126,41 @@ public:
     --used; return true;
   }
 };
-inline void writeStatusStation(JsonObject item, const StationConfig& config,
-                               const StationReading& state, const char* error, bool queued, uint32_t now,
-                               bool matter, bool details = true) {
+inline void writeStatusStation(JsonObject item, const StatusStation& station) {
+  const auto& config = station.config;
   item["id"] = config.id; item["name"] = config.name; item["mac"] = config.mac;
   item["alexa_compat"] = config.alexaCompat;
   item["off_state"] = targetName(config.offState);
   item["configured"] = config.mac[0] != '\0';
-  if (state.hasRequest) item["requested"] = targetName(state.requested);
+  if (station.hasRequest) item["requested"] = targetName(station.requested);
   else item["requested"] = nullptr;
-  item["pending"] = state.pending; item["busy"] = state.busy;
-  item["reachable"] = freshMeasurement(state,now);
-  item["observed"] = config.bsid ? "unknown" : observedName(state.observed);
-  item["observed_raw"] = config.bsid ? -1 : state.observed;
+  item["pending"] = station.pending; item["busy"] = station.busy;
+  item["reachable"] = station.reachable;
+  item["observed"] = config.bsid ? "unknown" : observedName(station.observed);
+  item["observed_raw"] = config.bsid ? -1 : station.observed;
   if (config.bsid) {
     writeStationBsid(item,config.bsid);
-    item["last_command"] = state.observed == kV1LastOn ? "on" :
-                           state.observed == kV1LastOff ? "off" : "unknown";
+    item["last_command"] = station.observed == kV1LastOn ? "on" :
+                           station.observed == kV1LastOff ? "off" : "unknown";
     item["address_type"] = config.addressType;
   }
-  item["error"] = error;
-  if (!details) return;
-  item["address_type"] = config.addressType;
-  item["reading"] = state.reading || queued; item["read_active"] = state.reading; item["read_queued"] = queued;
-  item["read_failures"] = state.readFailures;
-  item["ble_error"] = state.bleError; item["last_read_attempt_ms"] = state.lastReadAttemptMs;
-  item["requested_ms"] = state.requestedMs; item["alexa_target_pending"] = !matter && hueTargetPending(state,now);
-  item["command_sent"] = state.sent; item["command_confirmed"] = state.commandConfirmed;
-  item["command_status"] = commandStatus(state,now); item["last_sent_ms"] = state.lastSentMs;
-  item["observed_ms"] = state.observedMs;
+  item["error"] = stationErrorName(station.error);
 }
-inline void writeStatusStation(JsonObject item, const StationConfig& config,
-                               const StationState& state, bool queued, uint32_t now, bool matter) {
-  writeStatusStation(item,config,state,state.error,queued,now,matter);
+inline void writeStatusDetails(JsonObject item, const StatusStationDetails& details, bool matter) {
+  item["address_type"] = details.config.addressType;
+  item["reading"] = details.reading || details.readQueued;
+  item["read_active"] = details.reading; item["read_queued"] = details.readQueued;
+  item["read_failures"] = details.readFailures;
+  item["ble_error"] = details.bleError; item["last_read_attempt_ms"] = details.lastReadAttemptMs;
+  item["requested_ms"] = details.requestedMs; item["alexa_target_pending"] = !matter && details.huePending;
+  item["command_sent"] = details.sent; item["command_confirmed"] = details.commandConfirmed;
+  item["command_status"] = details.command; item["last_sent_ms"] = details.lastSentMs;
+  item["observed_ms"] = details.observedMs;
 }
 // This exact serializer is used by firmware and native tests. One snapshot owns
 // all string lifetimes and the measurement/uptime pair; no lock is held for IO.
 template<class Writer> bool streamStatus(const JsonDocument& header,
-    const StatusSnapshot& view, Writer& writer, bool matter, bool details = true) {
+    const StatusSnapshot& view, Writer& writer, bool matter) {
   if (!view.valid || header.overflowed()) return false;
   serializeJson(header,writer);
   if (!writer.dropLast('}')) return false;
@@ -156,7 +171,10 @@ template<class Writer> bool streamStatus(const JsonDocument& header,
   for (unsigned i = 0; i < kStations; ++i) {
     if (!view.stations[i]) continue;
     const auto& station = *view.stations[i];
-    item.clear(); writeStatusStation(item.to<JsonObject>(),station.config,station.state,station.error(),station.readQueued,view.now,matter,details);
+    item.clear();
+    auto row = item.to<JsonObject>();
+    writeStatusStation(row,station);
+    if (view.details) writeStatusDetails(row,static_cast<const StatusStationDetails&>(station),matter);
     if (item.overflowed()) return false;
     if (!first) writer.text(",");
     first = false;

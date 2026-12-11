@@ -1,6 +1,7 @@
 #include "remote_buttons.h"
 #include <cassert>
 #include <limits>
+#include <initializer_list>
 using namespace bridge;
 int main() {
   ButtonBinding bindings[2]; assert(validButtonBindings(bindings));
@@ -17,6 +18,9 @@ int main() {
   const int pin=3, second=4; assert(!buttonPinAllowed(9)); assert(!buttonPinAllowed(18));
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
   const int pin=4, second=5; assert(!buttonPinAllowed(0)); assert(!buttonPinAllowed(19)); assert(!buttonPinAllowed(33));
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+  const int pin=2, second=1;
+  for (int reserved : {4,5,8,9,12,13,15,16,17}) assert(!buttonPinAllowed(reserved));
 #else
   const int pin=25, second=26; assert(!buttonPinAllowed(0)); assert(!buttonPinAllowed(6)); assert(!buttonPinAllowed(34));
 #endif
@@ -31,6 +35,12 @@ int main() {
 #elif defined(ARDUINO_WAVESHARE_ESP32S3_ZERO)
   assert(!buttonPinAllowed(21) && !remoteWakePin(21) && !buttonPinAllowed(43));
   assert(buttonPinAllowed(18) && remoteWakePin(18));
+#elif defined(ARDUINO_XIAO_ESP32C6)
+  assert(!buttonPinAllowed(3) && !buttonPinAllowed(14));
+  assert(buttonPinAllowed(23) && !remoteWakePin(23));
+#elif defined(ARDUINO_WAVESHARE_ESP32C6_ZERO)
+  assert(!buttonPinAllowed(6) && !buttonPinAllowed(7));
+  assert(buttonPinAllowed(22) && !remoteWakePin(22));
 #endif
   bindings[0].pin=pin;bindings[0].action=ButtonAction::AllOn;
   bindings[1].pin=second;bindings[1].action=ButtonAction::AllOff;assert(validButtonBindings(bindings));

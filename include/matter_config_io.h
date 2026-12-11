@@ -7,6 +7,11 @@ struct ConfigStringSink {
     return value.length()-before;
   }
 };
+bool makeJsonRecord(String& value,const JsonDocument& doc) {
+  if (doc.overflowed() || !value.reserve(measureJson(doc))) return false;
+  ConfigStringSink sink{value}; JsonStreamWriter writer(sink);
+  return writeJsonDocument(doc,writer);
+}
 template<class Render> bool makeConfigString(String& value,Render render) {
   CountSink count; JsonStreamWriter counter(count);
   if (!render(counter) || !value.reserve(count.size)) return false;

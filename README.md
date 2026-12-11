@@ -37,11 +37,18 @@ through the dashboard, local API and GPIO. Matter continues to expose V2.
 | Seeed Studio XIAO ESP32-S3 | 8 MB flash, 8 MB OPI PSRAM |
 | Waveshare ESP32-C3-Zero / Zero-M | ESP32-C3FH4, 4 MB flash |
 | Waveshare ESP32-S3-Zero / Zero-M | ESP32-S3FH4R2, 4 MB flash, 2 MB QSPI PSRAM |
+| Espressif ESP32-C6-DevKitC-1 | 8 MB flash, native USB port for setup logs |
+| Seeed Studio XIAO ESP32-C6 | 4 MB flash, native USB |
+| Waveshare ESP32-C6-Zero / Zero-M | ESP32-C6FH8, 8 MB flash, native USB |
+| Waveshare ESP32-C6-DEV-KIT | N8/N16 and header variants, native USB Serial/JTAG through the onboard hub |
+| ESP32-C6 SuperMini | 4 MB flash, native USB |
 
 The classic ESP32 and C3 SuperMini were tested with four physical stations and
-Alexa. Both Waveshare Zero profiles have software build and packaging checks.
-Hardware testing on the Zero boards is pending. Other Matter controllers are
-listed in the dashboard and have yet to be verified with this bridge.
+Alexa. The C6 SuperMini booted after USB installation and served its dashboard
+after joining home Wi-Fi. Physical BLE, Matter and OTA testing is pending on
+the C6 SuperMini. The other four C6 profiles were verified through local
+build, package and WebFlasher checks. All C6 profiles use the first 4 MiB and
+the existing two OTA slots.
 
 ## Features
 

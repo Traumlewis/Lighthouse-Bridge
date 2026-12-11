@@ -17,11 +17,21 @@ The two actions can be swapped. Saving does not switch any station.
 | Seeed Studio XIAO ESP32-S3 | 4 (D3) and 5 (D4) | 8 MB / 8 MB OPI | 0x0000 |
 | Waveshare ESP32-C3-Zero | 3 and 4 | 4 MB / none | 0x0000 |
 | Waveshare ESP32-S3-Zero | 4 and 5 | 4 MB / 2 MB QSPI | 0x0000 |
+| Espressif ESP32-C6-DevKitC-1 | 1 and 2 | 8 MB / none | 0x0000 |
+| Seeed Studio XIAO ESP32-C6 | 1 (D1) and 2 (D2) | 4 MB / none | 0x0000 |
+| Waveshare ESP32-C6-Zero / Zero-M | 1 and 2 | 8 MB / none | 0x0000 |
+| Waveshare ESP32-C6-DEV-KIT | 1 and 2 | 8 or 16 MB / none | 0x0000 |
+| ESP32-C6 SuperMini | 1 and 2 | 4 MB / none | 0x0000 |
 
 Use GPIO numbers, not physical header positions. Verify the labels and exposed
 pins of your exact board. The supported selection excludes boot straps, flash,
 PSRAM, USB, serial and common LED conflicts. BOOT still opens setup after a
-five-second hold; it is GPIO9 on C3 and GPIO0 on ESP32/S3, and cannot be assigned.
+five-second hold. It is GPIO9 on C3/C6 and GPIO0 on ESP32/S3, and cannot be assigned.
+
+On C6, Remote Mode uses only GPIOs that the SDK supports for deep-sleep wake.
+The XIAO uses the Seeed variant to initialize its antenna switch and offers its
+exposed GPIOs. The C6-Zero reserves GPIO8 for its RGB LED and keeps its rear
+pads out of the button selector.
 
 The [wuxx ESP32-KEY](https://github.com/wuxx/esp32-key) profile targets the
 ESP32-PICO-D4 revision with 4 MB flash. Its CH343P USB-to-serial bridge controls

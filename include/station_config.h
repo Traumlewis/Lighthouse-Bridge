@@ -140,8 +140,10 @@ inline void writeStationConfig(JsonObject item, const StationConfig& station, bo
   item["id"] = station.id;
   if (storage) item["hue_id"] = station.hueId;
   item["name"] = station.name; item["mac"] = station.mac;
-  item["alexa_compat"] = station.alexaCompat;
-  item["off_state"] = targetName(station.offState);
+  // The reader restores omitted defaults. Keep the NVS string small enough
+  // to fit alongside the previous record during an update.
+  if (!storage || station.alexaCompat) item["alexa_compat"] = station.alexaCompat;
+  if (!storage || station.offState != Target::Sleep) item["off_state"] = targetName(station.offState);
   if (station.bsid) {
     writeStationBsid(item,station.bsid);
     item["address_type"] = station.addressType;

@@ -8,6 +8,8 @@ inline bool remoteWakePin(int pin) {
   return pin <= 5;
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
   return true;
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+  return pin <= 7;
 #else
   return pin == 25 || pin == 26 || pin == 27 || pin == 32 || pin == 33;
 #endif

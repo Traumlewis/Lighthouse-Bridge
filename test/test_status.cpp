@@ -15,7 +15,7 @@ struct Sink {
   }
 };
 template<size_t Chunk> void check() {
-  StatusSnapshot snapshot;
+  StatusSnapshot snapshot, compactSnapshot;
   StationConfig sourceConfigs[kStations]; StationState sourceStates[kStations];
   StatusDiscovery sourceFound[kStations]; bool sourceQueued[kStations]{};
   for (unsigned i = 0; i < kStations; ++i) {
@@ -26,13 +26,14 @@ template<size_t Chunk> void check() {
     state.observedMs = 89000; state.reachable = true;
     state.hasRequest = true; state.pending = true; state.requested = Target::On; state.requestedMs = 89900;
     sourceQueued[i] = i%2;
-    std::memset(state.error,'X',sizeof(state.error)-1);
+    state.error = StationError::ConnectFailed;
     std::strcpy(sourceFound[i].name,"LHB-\"device\" \\ \xe2\x82\xac");
     std::strcpy(sourceFound[i].mac,cfg.mac); sourceFound[i].rssi = -60;
   }
   assert(snapshot.capture(sourceConfigs,sourceStates,sourceQueued,sourceFound,kStations,90000));
+  assert(compactSnapshot.capture(sourceConfigs,sourceStates,sourceQueued,sourceFound,kStations,90000,false));
   sourceStates[0].observedMs = 99999; // Snapshot owns the earlier coherent measurement.
-  sourceStates[0].error[0] = 'Y';
+  sourceStates[0].error = StationError::NoMemory;
   static_assert(sizeof(StatusSnapshot) <= 512,"small snapshot metadata");
   StaticJsonDocument<1024> header;
   header["version"] = "test"; header["uptime_ms"] = snapshot.now;
@@ -54,16 +55,19 @@ template<size_t Chunk> void check() {
     assert(item["reading"].as<bool>() == static_cast<bool>(i%2));
     assert(item["read_active"] == false && item["reachable"] == true);
     assert(std::strcmp(item["name"],snapshot.stations[i]->config.name) == 0);
-    assert(std::strlen(item["error"]) == 95);
-    assert(item["error"].as<const char*>()[0] == 'X');
+    assert(item["error"] == "BLE_CONNECT_FAILED");
     assert(std::strcmp(parsed["discovered"][i]["name"],snapshot.found[i]->name) == 0);
   }
   Sink compact; StatusWriter<Sink,Chunk> compactWriter(compact);
-  assert(streamStatus(header,snapshot,compactWriter,true,false));
+  assert(streamStatus(header,compactSnapshot,compactWriter,true));
   assert(sink.used - compact.used > 3000);
-  assert(!deserializeJson(parsed,compact.data,compact.used));
-  assert(parsed["stations"].size() == 16 && parsed["discovered"].size() == 16);
-  for (const auto row : parsed["stations"].as<JsonArrayConst>()) {
+  DynamicJsonDocument compactJson(16384);
+  assert(!deserializeJson(compactJson,compact.data,compact.used));
+  assert(compactJson["stations"].size() == 16 && compactJson["discovered"].size() == 16);
+  unsigned rowIndex = 0;
+  for (const auto row : compactJson["stations"].as<JsonArrayConst>()) {
+    const auto full = parsed["stations"][rowIndex++].as<JsonObjectConst>();
+    for (const auto field : row.as<JsonObjectConst>()) assert(full[field.key()] == field.value());
     assert(row.size() == 13 && row["configured"] == true && row["reachable"] == true);
     assert(row["observed_raw"].is<int>() && row["error"].is<const char*>());
     assert(!row.containsKey("read_failures") && !row.containsKey("command_status"));
@@ -104,14 +108,14 @@ void allocationChecks() {
   for (unsigned i = 0; i < kStations; ++i) configs[i].id = i+1;
   allocatedBytes = 0;
   { StatusSnapshot compact(memory);
-    assert(compact.capture(configs,states,queued,found,0,100));
-    assert(allocatedBytes == kStations * (sizeof(StatusStation) + 1));
-    assert(!compact.stations[0]->error()[0]);
-    std::strcpy(states[2].error,"BLE_READ_FAILED");
+    assert(compact.capture(configs,states,queued,found,0,100,false));
+    assert(allocatedBytes == kStations * sizeof(StatusStation));
+    assert(compact.stations[0]->error == StationError::None);
+    states[2].error = StationError::ReadFailed;
     allocatedBytes = 0;
     assert(compact.capture(configs,states,queued,found,0,200));
-    assert(allocatedBytes == kStations * (sizeof(StatusStation) + 1) + std::strlen(states[2].error));
-    assert(!std::strcmp(compact.stations[2]->error(),states[2].error));
+    assert(allocatedBytes == kStations * sizeof(StatusStationDetails));
+    assert(compact.stations[2]->error == StationError::ReadFailed);
   }
   for (size_t failure = 0; failure <= 32; ++failure) {
     allocationCalls = 0; failAfter = failure;
@@ -141,24 +145,34 @@ void allocationChecks() {
 }
 int main() {
   allocationChecks();
-  check<1>(); check<2>(); check<7>(); check<16>(); check<256>(); check<4096>();
+  check<1>(); check<2>(); check<7>(); check<16>(); check<256>(); check<512>(); check<4096>();
   uint32_t now = 500; StationConfig single; StationState state;
   single.id = 1; state.observed = 0; state.reachable = true;
   state.observedMs = 0xfffffff0U;
   StaticJsonDocument<1024> item;
-  writeStatusStation(item.to<JsonObject>(),single,state,true,now,true);
+  auto write = [&](bool queued) {
+    auto row = item.to<JsonObject>();
+    const StatusStationDetails station(single,state,queued,now);
+    writeStatusStation(row,station);
+    writeStatusDetails(row,station,true);
+  };
+  write(true);
   assert(item["reachable"] == true && item["read_queued"] == true);
   state.reading = true;
-  item.clear(); writeStatusStation(item.to<JsonObject>(),single,state,false,now,true);
+  write(false);
   assert(item["reading"] == true && item["read_active"] == true && item["read_queued"] == false);
   now = 60000;
-  item.clear(); writeStatusStation(item.to<JsonObject>(),single,state,false,now,true);
+  write(false);
   assert(item["reachable"] == false);
   single.bsid = 0x0012abcd;
-  recordRead(state,kV1LastOff,now,"");
-  item.clear(); writeStatusStation(item.to<JsonObject>(),single,state,false,now,true);
+  recordRead(state,kV1LastOff,now,StationError::None);
+  write(false);
   assert(item["last_command"] == "off" && item["bsid"] == "0012ABCD");
   assert(item["observed"] == "unknown" && item["observed_raw"] == -1 && item["reachable"] == true);
+  item.clear();
+  writeStatusStation(item.to<JsonObject>(),StatusStation(single,state,now));
+  assert(item["last_command"] == "off" && item["bsid"] == "0012ABCD");
+  assert(item["address_type"] == single.addressType && !item.containsKey("observed_ms"));
   StationConfig configs[kStations];
   for (unsigned i = 0; i < kStations; ++i) {
     configs[i].id = i+1; configs[i].hueId = i+6;

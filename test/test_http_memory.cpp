@@ -114,8 +114,13 @@ void configChecks() {
     std::memset(configs[i].name,'a'+i,40);
     std::snprintf(configs[i].mac,18,"AA:BB:CC:DD:EE:%02X",i);
   }
+  configs[0].offState = Target::Standby;
+  configs[1].bsid = 0x0012abcd;
+  configs[1].addressType = 1;
   DynamicJsonDocument request(kStationJsonCapacity);
   writeStationList(request.createNestedArray("stations"),configs);
+  for (unsigned i = 0; i < 4; ++i)
+    request["stations"][i]["name"] = "Renamed station " + std::to_string(i + 1);
   std::string input; serializeJson(request,input);
   std::vector<char> body(input.begin(),input.end()); body.push_back(0);
   StaticJsonDocument<kConfigRequestCapacity> parsed;
@@ -129,6 +134,29 @@ void configChecks() {
   assert(!deserializeJson(restored,persisted.data));
   assert(restored["stations"].size() == 16 && restored["stations"][15]["hue_id"] == 21);
   assert(restored["stations"][15]["name"].as<std::string>().size() == 40);
+  assert(restored["stations"][0]["off_state"] == "standby");
+  assert(!restored["stations"][0].containsKey("alexa_compat"));
+  assert(!restored["stations"][1].containsKey("off_state"));
+  assert(restored["stations"][1]["alexa_compat"] == true);
+  assert(restored["stations"][1]["bsid"] == "0012ABCD");
+  StationConfig reloaded[kStations];
+  uint32_t reloadedNextId = restored["next_id"].as<uint32_t>();
+  assert(parseStationList(restored["stations"],reloaded,nullptr,reloadedNextId,true,false,error));
+  assert(reloadedNextId == nextId);
+  for (unsigned i = 0; i < kStations; ++i) {
+    assert(reloaded[i].id == next[i].id && reloaded[i].hueId == next[i].hueId);
+    assert(!std::strcmp(reloaded[i].name,next[i].name) && !std::strcmp(reloaded[i].mac,next[i].mac));
+    assert(reloaded[i].offState == next[i].offState && reloaded[i].alexaCompat == next[i].alexaCompat);
+    assert(reloaded[i].bsid == next[i].bsid && reloaded[i].addressType == next[i].addressType);
+  }
+  for (unsigned i = 0; i < 4; ++i)
+    assert(restored["stations"][i]["name"].as<std::string>() == "Renamed station " + std::to_string(i + 1));
+  const size_t compactBytes = measureJson(restored);
+  for (unsigned i = 0; i < kStations; ++i) {
+    restored["stations"][i]["alexa_compat"] = next[i].alexaCompat;
+    restored["stations"][i]["off_state"] = targetName(next[i].offState);
+  }
+  assert(!restored.overflowed() && measureJson(restored) - compactBytes == 468);
   CountSink counter; JsonStreamWriter countWriter(counter);
   assert(streamConfiguration(countWriter,next,nextId) && counter.size == persisted.data.size());
   Sink reply; JsonStreamWriter replyWriter(reply);
@@ -136,6 +164,8 @@ void configChecks() {
   restored.clear(); assert(!deserializeJson(restored,reply.data));
   assert(restored["saved"] == true && restored["restarting"] == true);
   assert(!restored["stations"][0].containsKey("hue_id"));
+  assert(restored["stations"][0]["alexa_compat"] == false);
+  assert(restored["stations"][1]["off_state"] == "sleep");
   MatterRegistry registry; registry.count = 32; registry.nextEndpoint = 100;
   for (unsigned i = 0; i < 32; ++i) {
     registry.entries[i].hueId = i+6; registry.entries[i].endpoint = i+3;

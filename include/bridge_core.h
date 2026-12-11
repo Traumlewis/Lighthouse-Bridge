@@ -108,8 +108,25 @@ struct StationReading {
   uint32_t observedMs = 0;
   int observed = -1;
 };
+enum class StationError : uint8_t {
+  None, NoMemory, NoClient, ConnectFailed, PowerCharacteristicMissing,
+  ReadFailed, WriteFailed, IdentifyUnsupported,
+};
+inline const char* stationErrorName(StationError error) {
+  switch (error) {
+    case StationError::NoMemory: return "BLE_NO_MEMORY";
+    case StationError::NoClient: return "BLE_NO_CLIENT";
+    case StationError::ConnectFailed: return "BLE_CONNECT_FAILED";
+    case StationError::PowerCharacteristicMissing: return "POWER_CHARACTERISTIC_MISSING";
+    case StationError::ReadFailed: return "BLE_READ_FAILED";
+    case StationError::WriteFailed: return "BLE_WRITE_FAILED";
+    case StationError::IdentifyUnsupported: return "IDENTIFY_UNSUPPORTED";
+    case StationError::None: return "";
+  }
+  return "";
+}
 struct StationState : StationReading {
-  char error[96] = {};
+  StationError error = StationError::None;
   uint32_t commandRetryDueMs = 0;
   uint8_t commandAttempt = 0;
   bool commandRecoverAddress = false;
@@ -194,9 +211,21 @@ struct StationReadRetry {
   uint32_t dueMs = 0;
   bool pending = false;
   bool recoverAddress = false;
+  bool memoryDeferred = false;
+  bool manuallyRequested = false;
 
-  bool matches(const StationState& state) const { return pending && generation == state.generation; }
+  bool matches(const StationState& state) const {
+    return (pending || memoryDeferred) && generation == state.generation;
+  }
   bool due(uint32_t now) const { return now - dueMs < 0x80000000U; }
+  bool deferForMemory(const StationState& state, uint32_t now) {
+    if (!matches(state)) *this = StationReadRetry{};
+    if (memoryDeferred) return false;
+    generation = state.generation;
+    dueMs = now + 750;
+    memoryDeferred = true;
+    return true;
+  }
 };
 
 inline int selectStationRead(const StationConfig* configs, const StationState* states,
@@ -226,7 +255,7 @@ inline int selectStationRead(const StationConfig* configs, const StationState* s
   }
   return next;
 }
-inline void recordRead(StationState& state, int observed, uint32_t now, const char* error) {
+inline void recordRead(StationState& state, int observed, uint32_t now, StationError error) {
   state.reading = false;
   state.lastReadAttemptMs = now;
   if (observed >= 0) {
@@ -240,11 +269,10 @@ inline void recordRead(StationState& state, int observed, uint32_t now, const ch
     // invent a measurement or refresh its timestamp. The UI labels this retry.
     if (state.readFailures >= 2 || state.observed < 0) state.reachable = false;
   }
-  std::strncpy(state.error, error ? error : "", sizeof(state.error) - 1);
-  state.error[sizeof(state.error) - 1] = '\0';
+  state.error = error;
 }
 inline void finishRead(StationState& state, uint32_t generation, int observed,
-                       uint32_t now, const char* error, int bleError) {
+                       uint32_t now, StationError error, int bleError) {
   state.reading = false;
   if (state.generation != generation) return;
   recordRead(state, observed, now, error);
@@ -265,7 +293,7 @@ inline void request(StationState& state, Target target, uint32_t now = 0, bool g
   state.commandAttempt = 0;
   state.sent = false;
   state.commandConfirmed = false;
-  state.error[0] = '\0';
+  state.error = StationError::None;
   ++state.generation;
 }
 inline bool deferGroupCommandRetry(StationState& state, uint32_t generation, unsigned attempt,
@@ -281,7 +309,7 @@ inline bool deferGroupCommandRetry(StationState& state, uint32_t generation, uns
 }
 // A result from an older command must not clear a newer pending request.
 inline void finish(StationState& state, uint32_t generation, bool sent,
-                   int observed, uint32_t now, const char* error) {
+                   int observed, uint32_t now, StationError error) {
   state.busy = false;
   state.lastReadAttemptMs = now;
   state.reachable = observed >= 0;
@@ -292,8 +320,7 @@ inline void finish(StationState& state, uint32_t generation, bool sent,
   state.sent = sent;
   state.commandConfirmed = sent && matchesTarget(state.requested, observed);
   if (sent) state.lastSentMs = now;
-  std::strncpy(state.error, error ? error : "", sizeof(state.error) - 1);
-  state.error[sizeof(state.error) - 1] = '\0';
+  state.error = error;
 }
 } // namespace bridge
 

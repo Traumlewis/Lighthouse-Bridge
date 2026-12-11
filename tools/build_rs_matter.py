@@ -12,12 +12,13 @@ import zipfile
 from ota_package import package
 from firmware_assets import APP_LIMIT, LOGO_SOURCE, ROOT, render_dashboard, validate_segments
 from rs_boards import BOARDS
+from prepare_c6_sdk import DEFAULT_WORK as C6_SDK_WORK, IDF_REV as C6_IDF_REV
 from rs_matter_link import (
     validate_cache_safe_symbols, validate_diagnostics_symbols, validate_wifi_manager_portal,
-    validate_wifi_wrapper,
+    validate_wifi_wrapper, validate_riscv_register_helpers,
 )
 
-VERSION = '0.1.56'
+VERSION = '0.1.64'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -30,6 +31,7 @@ SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
 BUILD_SOURCES = (
     'tools/build_rs_matter.py', 'tools/firmware_assets.py', 'tools/ota_package.py',
     'tools/rs_matter_link.py', 'tools/rs_boards.py', 'tools/requirements-matter-build.txt',
+    'tools/prepare_c6_sdk.py',
     LOGO_SOURCE,
 )
 
@@ -62,14 +64,39 @@ def stage_wifi_manager(source, destination):
     (destination / 'WiFiManager.cpp').write_bytes(contents)
 
 
+def stage_c6_nimble(source, destination):
+    shutil.copytree(source, destination)
+    header = destination / 'src/nimble/porting/npl/freertos/include/nimble/nimble_npl_os.h'
+    contents = header.read_text()
+    before = '    uint8_t (*p_ble_npl_hw_is_in_critical)(void);\n};'
+    after = before[:-2] + '    void (*p_ble_npl_eventq_put_to_front)(struct ble_npl_eventq *, struct ble_npl_event *);\n};'
+    if contents.count(before) != 1:
+        raise ValueError('Unexpected NimBLE 2.5.2 C6 NPL function table')
+    header.write_text(contents.replace(before, after))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=BOARDS, default='esp32')
     parser.add_argument('--arduino-cli', default='arduino-cli')
+    parser.add_argument('--c6-sdk', type=Path, default=C6_SDK_WORK / 'sdk')
     parser.add_argument('--build-dir', type=Path, default=ROOT / '.pio/rs-matter-build')
     parser.add_argument('--skip-compile', action='store_true', help='Package a previously compiled matching sketch')
     args = parser.parse_args()
     board=BOARDS[args.board]
+    riscv = board['target'].startswith('riscv32')
+    c6 = board['family'] == 'ESP32-C6'
+    sdk_args = []
+    sdk_identity = ''
+    save_restore = ''
+    if c6:
+        sdk = args.c6_sdk.resolve()
+        marker = sdk / '.lighthouse-c6-sdk'
+        if not marker.is_file():
+            raise SystemExit('Prepare the C6 SDK first with tools/prepare_c6_sdk.py')
+        sdk_identity = marker.read_text().strip()
+        sdk_args = ['--build-property', f'compiler.sdk.path={sdk}']
+        save_restore = ' -msave-restore'
     fqbn = f"esp32:esp32:{board['arduino']}:PartitionScheme={board.get('partition', 'min_spiffs')}{board['options']}"
     segments_spec=[(name,board['boot'] if name=='bootloader' else offset,filename) for name,offset,filename in SEGMENTS]
     if args.board!='esp32' and args.build_dir==ROOT/'.pio/rs-matter-build':
@@ -87,7 +114,7 @@ def main():
     shutil.copy2(ROOT/'firmware/rs_platform.cpp',sketch/'rs_platform.cpp')
     crate=ROOT/'firmware/rust'
     rustlib=crate/'target'/board['target']/'release/liblighthouse_rs_matter.a'
-    fingerprint=hashlib.sha256((source_fingerprint()+args.board).encode()).hexdigest()
+    fingerprint=hashlib.sha256((source_fingerprint()+args.board+sdk_identity).encode()).hexdigest()
     stamp=args.build_dir/'lighthouse-source-sha256'
     if args.skip_compile and (not stamp.exists() or stamp.read_text().strip()!=fingerprint):
         raise ValueError('Compiled rs-matter source fingerprint does not match; rebuild required')
@@ -98,10 +125,19 @@ def main():
         version=subprocess.check_output(['rustc','+esp','--version'],text=True)
         if not version.startswith('rustc 1.97.0'): raise ValueError('Espressif Rust 1.97.0.0 required')
         rust_env = os.environ.copy()
-        if board['chip'] == 5:
+        # The firmware's panic handler records a fault without reading the
+        # source location. Keep functions/symbols in the separate debug ELF.
+        rust_flags = '-Zlocation-detail=none'
+        if riscv:
             # The pinned RISC-V outliner can clobber a live t1 in an outlined
             # tail call. This was observed in the C3 commissioning crash.
-            rust_env['CARGO_TARGET_RISCV32IMC_UNKNOWN_NONE_ELF_RUSTFLAGS'] = '-C llvm-args=-enable-machine-outliner=never'
+            rust_flags += ' -C llvm-args=-enable-machine-outliner=never'
+        if c6:
+            # Use RustCrypto's compact software implementations, preserving
+            # the algorithms and all Matter protocol options.
+            rust_flags += ' --cfg sha2_backend_soft="compact" --cfg aes_backend_soft="compact"'
+        rust_target_env = board['target'].upper().replace('-', '_')
+        rust_env[f'CARGO_TARGET_{rust_target_env}_RUSTFLAGS'] = rust_flags
         # Classic ESP32 needs flash headroom for both Lighthouse protocols.
         cargo_features = ['--features', 'matter-warn-log'] if board['chip'] == 0 else []
         subprocess.run(['cargo','+esp','build','--locked','-Z','build-std=core,alloc','--target',board['target'],'--release','--manifest-path',str(crate/'Cargo.toml'),*cargo_features],check=True,env=rust_env)
@@ -115,17 +151,22 @@ def main():
         compile_args = [args.arduino_cli, 'compile', '--fqbn', fqbn, '--build-property',
                         f'upload.maximum_size={APP_LIMIT}', '--build-property',
                         'compiler.cpp.extra_flags='+host_config+raw_config+board_config+'-DWM_NODEBUG -DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED -Oz -flto ' + ' '.join('-I' + str(path) for path in
-                          [ROOT / 'include', ROOT / 'src', ROOT/'firmware', sketch]),
-                        '--build-property', 'compiler.c.extra_flags='+host_config+'-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED -Oz',
+                          [ROOT / 'include', ROOT / 'src', ROOT/'firmware', sketch]) + save_restore,
+                        '--build-property', 'compiler.c.extra_flags='+host_config+'-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED -Oz' + save_restore,
                         '--build-property', 'compiler.c.elf.extra_flags=-Oz -flto -flto-partition=one -Wl,--wrap=esp_wifi_init',
                         '--build-property', 'compiler.libraries.ldflags=-Wl,--undefined=memcpy,--undefined=memmove,--undefined=memset,--undefined=memcmp,--undefined=strlen -lc '+str(rustlib),
-                        '--build-path', str(args.build_dir.resolve())]
+                        '--build-path', str(args.build_dir.resolve()), *sdk_args]
         with TemporaryDirectory(prefix='.wifi-manager-', dir=sketch.parent) as workspace:
             staged_wifi_manager = Path(workspace) / 'WiFiManager'
             stage_wifi_manager(Path(libraries['WiFiManager']['install_dir']), staged_wifi_manager)
-            subprocess.run([*compile_args, '--library', str(staged_wifi_manager), str(sketch)], check=True)
+            compile_args += ['--library', str(staged_wifi_manager)]
+            if c6:
+                nimble = Path(workspace) / 'NimBLE-Arduino'
+                stage_c6_nimble(Path(libraries['NimBLE-Arduino']['install_dir']), nimble)
+                compile_args += ['--library', str(nimble)]
+            subprocess.run([*compile_args, str(sketch)], check=True)
     properties = subprocess.check_output([args.arduino_cli, 'compile', '--fqbn', fqbn,
-                                          '--show-properties=expanded', str(sketch)], text=True)
+                                          '--show-properties=expanded', *sdk_args, str(sketch)], text=True)
     properties_by_name = dict(line.split('=', 1) for line in properties.splitlines() if '=' in line)
     flash_mib = board.get('flash_mib', 4)
     if properties_by_name.get('build.flash_size') != f'{flash_mib}MB':
@@ -134,17 +175,19 @@ def main():
         raise ValueError('Arduino PSRAM mode does not match the board profile')
     compiler_path = next(line.split('=', 1)[1] for line in properties.splitlines()
                          if line.startswith('compiler.path='))
-    nm = Path(compiler_path) / ('riscv32-esp-elf-nm' if board['chip']==5 else 'xtensa-esp-elf-nm')
+    nm = Path(compiler_path) / ('riscv32-esp-elf-nm' if riscv else 'xtensa-esp-elf-nm')
     nm_output = subprocess.check_output(
         [str(nm), '--defined-only', str(args.build_dir / 'RsMatter.ino.elf')], text=True)
-    if board['chip'] == 5 and 'OUTLINED_FUNCTION_' in nm_output:
-        raise ValueError('C3 firmware contains machine-outlined code')
+    if riscv and 'OUTLINED_FUNCTION_' in nm_output:
+        raise ValueError('RISC-V firmware contains machine-outlined code')
     cache_symbols = validate_cache_safe_symbols(nm_output, board['family'])
     diagnostic_symbols = validate_diagnostics_symbols(nm_output, board['family'])
     wifi_wrapper = validate_wifi_wrapper(nm_output)
     validate_wifi_manager_portal(nm_output, board['family'])
+    if c6:
+        validate_riscv_register_helpers(nm_output)
     print('Verified cache-off libc definitions: ' + json.dumps(cache_symbols, sort_keys=True))
-    if fingerprint!=hashlib.sha256((source_fingerprint()+args.board).encode()).hexdigest(): raise ValueError('Source changed during compilation; rebuild required')
+    if fingerprint!=hashlib.sha256((source_fingerprint()+args.board+sdk_identity).encode()).hexdigest(): raise ValueError('Source changed during compilation; rebuild required')
     if not args.skip_compile: stamp.write_text(fingerprint+'\n')
     segments = [(offset, (args.build_dir / filename).read_bytes()) for _, offset, filename in segments_spec]
     validate_segments(segments, board['chip'], board['boot'], flash_mib)
@@ -175,6 +218,8 @@ def main():
             'app_bytes': len(segments[-1][1]), 'app_slot_bytes': APP_LIMIT,
             'cache_safe_libc': cache_symbols, 'allocation_diagnostics': diagnostic_symbols, 'wifi_init_wrapper': wifi_wrapper, 'hardware_validated': False, 'stations': 16, 'bridge_name': 'Lighthouse-Bridge',
             'device_type': 'on_off_light', 'dashboard': True, 'local_api': True, 'ota': True}
+    if c6:
+        info.update(esp_idf_revision=C6_IDF_REV, c6_sdk_sha256=sdk_identity)
     (output / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n')
     archive = output / f'lighthouse-bridge-{VERSION}.zip'
     temporary = archive.with_suffix('.zip.tmp')

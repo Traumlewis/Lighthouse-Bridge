@@ -23,19 +23,19 @@ int main() {
  assert(!deserializeJson(doc,R"([{"id":3,"name":"C","mac":"AA:BB:CC:DD:EE:08","hue_id":999},{"id":1,"name":"A renamed","mac":"AA:BB:CC:DD:EE:06"},{"id":0,"name":"New","mac":""}])"));
  assert(parseStationList(doc.as<JsonVariantConst>(),next,old,counter,false,false,error));
  assert(next[0].id==1&&next[0].hueId==6&&next[1].id==2&&next[1].hueId==10&&next[2].id==3&&next[2].hueId==8&&counter==11);
- StationState states[kStations],reconciled[kStations];recordRead(states[0],11,1000,"");states[0].commandConfirmed=true;states[0].generation=13;
- recordRead(states[2],0,1100,"");states[2].generation=21;
+ StationState states[kStations],reconciled[kStations];recordRead(states[0],11,1000,StationError::None);states[0].commandConfirmed=true;states[0].generation=13;
+ recordRead(states[2],0,1100,StationError::None);states[2].generation=21;
  reconcileStationStates(next,old,states,reconciled);
  assert(reconciled[0].observed==11&&reconciled[0].generation==14&&reconciled[0].commandConfirmed);
  assert(reconciled[2].observed==0&&reconciled[1].observed==-1);
- finishRead(reconciled[0],13,11,2000,"",0);assert(reconciled[0].observed==11);
+ finishRead(reconciled[0],13,11,2000,StationError::None,0);assert(reconciled[0].observed==11);
  next[0].mac[16]='9';reconcileStationStates(next,old,states,reconciled);assert(reconciled[0].observed==-1&&!reconciled[0].commandConfirmed);
  // A deleted first/middle slot does not renumber survivors, including after reboot.
  assert(!deserializeJson(doc,R"([{"id":3,"name":"C","mac":"AA:BB:CC:DD:EE:08"},{"id":4,"name":"D","mac":"AA:BB:CC:DD:EE:09"}])"));
  assert(parseStationList(doc.as<JsonVariantConst>(),next,old,counter,false,false,error));
  assert(next[0].id==3&&next[1].id==4);
  reconcileStationStates(next,old,states,reconciled);assert(reconciled[0].observed==0&&reconciled[0].generation==14);
- finishRead(reconciled[0],13,11,2000,"",0);assert(reconciled[0].observed==0);
+ finishRead(reconciled[0],13,11,2000,StationError::None,0);assert(reconciled[0].observed==0);
  doc.clear();writeStationList(doc.to<JsonArray>(),next,true);
  assert(parseStationList(doc.as<JsonVariantConst>(),restored,nullptr,counter,true,false,error));
  assert(restored[0].id==3&&restored[1].id==4&&restored[0].hueId==8);

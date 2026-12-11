@@ -11,7 +11,7 @@ bool armRemoteWake() {
   for (const auto pin : {a, b}) {
     if (rtc_gpio_pullup_en(pin) != ESP_OK || rtc_gpio_pulldown_dis(pin) != ESP_OK) return false;
   }
-#if defined(CONFIG_IDF_TARGET_ESP32S3)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32C6)
   return esp_sleep_enable_ext1_wakeup_io((1ULL << first) | (1ULL << second),
                                         ESP_EXT1_WAKEUP_ANY_LOW) == ESP_OK;
 #else

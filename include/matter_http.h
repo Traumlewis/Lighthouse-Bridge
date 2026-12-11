@@ -10,9 +10,15 @@ extern "C" int lh_rs_pump();
 class MatterWebServer : public WebServer {
   uint32_t writeStarted = 0;
   bool writing = false;
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  uint32_t pacedDmaMinimum = UINT32_MAX;
+#endif
   struct Transport {
     NetworkClient& client;
     bool paced;
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    uint32_t& dmaMinimum;
+#endif
     uint32_t now() { return millis(); }
     void pause() {
       lh_rs_pump();
@@ -22,8 +28,11 @@ class MatterWebServer : public WebServer {
       if (client.fd() < 0) return 0;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
       // Leave room for the Wi-Fi driver to allocate its next frame buffer.
-      if (paced && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) < 2048)
-        return -1;
+      if (paced) {
+        const uint32_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+        if (largest < dmaMinimum) dmaMinimum = largest;
+        if (largest < 2048) return -1;
+      }
 #endif
       const int count = ::send(client.fd(),data,size,MSG_DONTWAIT);
       if (count >= 0) return count;
@@ -37,7 +46,16 @@ protected:
   size_t _currentClientWrite_P(PGM_P bytes,size_t size) override { return _currentClientWrite(bytes,size); }
 public:
   explicit MatterWebServer(uint16_t port) : WebServer(port) {}
-  void handleClient() { writing = false; WebServer::handleClient(); }
+  void handleClient() {
+    writing = false;
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    pacedDmaMinimum = UINT32_MAX;
+#endif
+    WebServer::handleClient();
+  }
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  uint32_t minimumPacedDmaBlock() const { return pacedDmaMinimum; }
+#endif
   size_t requestBodySize() const { return _clientContentLength; }
   bool receivingRawBody() const { return bool(_currentRaw); }
   void clearResponseHeaders() { _clearResponseHeaders(); }
@@ -45,7 +63,11 @@ public:
     if (_currentClient.fd() < 0) return 0;
     lh_rs_pump();
     if (!writing) { writing = true; writeStarted = millis(); }
-    Transport transport{_currentClient,paced};
+    Transport transport{_currentClient,paced
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+                        ,pacedDmaMinimum
+#endif
+    };
     const size_t sent = bridge::writeSocketBody(transport,bytes,size,writeStarted,paced ? 768 : 256);
     if (sent != size) _currentClient.stop();
     return sent;

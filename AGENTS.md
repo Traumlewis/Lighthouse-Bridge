@@ -13,7 +13,7 @@ change. Keep current facts. User instructions win.
   factory reset and commissioning. Previous approvals cover only the specified
   actions, including the 0.1.29 OTA. Credentials do not grant standing approval.
   Read-only checks may proceed.
-- One firmware family, rs-matter, with nine WebFlasher profiles. Classic
+- One firmware family, rs-matter, with fourteen WebFlasher profiles. Classic
   ESP-WROOM-32 / ESP-32S with at least 4 MB flash and CH340 USB-C is the owner’s
   board. Also build WeAct ESP32-C3FH4, C3 SuperMini, S3 SuperMini, and Seeed
   Studio XIAO ESP32-C3 and ESP32-S3. The SuperMini S3 uses 4 MB flash and 2 MB
@@ -36,6 +36,98 @@ change. Keep current facts. User instructions win.
   the Zero-M models with headers. Keep GPIO10 on the C3-Zero and GPIO21
   on the S3-Zero unavailable for GPIO buttons and Remote Mode because
   they drive onboard RGB LEDs. Physical Zero verification is pending.
+- The C6 WebFlasher profiles are Espressif DevKitC-1 (8 MiB), Seeed XIAO
+  (4 MiB), Waveshare C6-Zero/Zero-M (8 MiB), Waveshare C6-DEV-KIT
+  N8/N16 including header variants, and C6 SuperMini (4 MiB).
+  They use separate firmware identities and manifests with the first
+  4 MiB of flash, DIO at 40 MHz, native USB CDC and bootloader offset 0.
+  Use the Seeed Arduino variant to initialize its antenna switch.
+  Build the SDK with `tools/prepare_c6_sdk.py` before compiling C6 firmware.
+  The isolated overlay and staged NimBLE adjustment are part of the CI
+  and source package build recipe. The profiles use image chip ID 13 and
+  the unchanged OTA/NVS layout.
+  Keep the RISC-V outliner disabled and validate C6 ROM/IRAM addresses.
+  Use GPIO9 for BOOT and exclude the SuperMini's LED, strap and USB pins
+  from configurable buttons. Limit remote wake to allowed LP GPIOs.
+  The first 0.1.64 link produced a 2,105,488-byte image, exceeding the
+  1,966,080-byte slot by 139,408 bytes. Arduino rejected it and emitted a
+  NimBLE NPL type mismatch warning. Resolve the size and validate the
+  NimBLE interface before a hardware trial. USB passthrough enumerated
+  serial devices, but no ESP32-C6 ROM handshake completed. No write or
+  physical verification took place.
+  The isolated SDK trial uses the Arduino 3.3.12 SDK's exact ESP-IDF
+  5.5.5 revision `b774170ff46` and GCC 14.2.0 in
+  `.tools/c6-sdk-trial/`. Rebuild public SDK components for size and
+  link with the generated linker scripts. Preserve the radio driver
+  archives, IPv4/IPv6, Wi-Fi setup and security, local BLE central/GATT
+  client, rs-matter and both OTA slots. The trial omits unused Thread
+  and 802.15.4 SDK components. It stages a NimBLE-Arduino 2.5.2 header
+  copy that matches the C6 SDK's additional NPL function table member.
+  The first linked SDK trial used 2,017,600 app bytes, saving 87,888
+  bytes. It passed the cache-safe libc, diagnostic, Wi-Fi init and OTA
+  writer symbol checks. It exceeded the slot by 51,520 bytes.
+  The next trial also enabled RISC-V register save/restore helpers,
+  kept DIO at 40 MHz, and omitted the unused BLE Mesh stack and flash
+  core dump writer. The production partition table has no core dump
+  partition. The panic print/reboot behavior and bridge diagnostics
+  remain enabled. The app used 1,980,624 bytes. Linking the rebuilt
+  mbedTLS archives with the same algorithms then reduced it to
+  1,975,968 bytes, a saving of 129,520 bytes from the stock SDK build
+  and 9,888 bytes above the slot. The final ELF passed the cache-safe
+  libc, diagnostic, Wi-Fi init and OTA writer symbol checks and had
+  all 26 linked register helpers in IRAM. The NimBLE type warning did
+  not recur and the generated partition binary matched the baseline.
+  The C6 board and linker tests passed. Neither SDK trial produced
+  a flashable package or ran on hardware.
+  The follow-up shares the setup portal's translation code, uses the
+  original DOM text for English, and removes an overwritten copy of
+  the Wi-Fi portal style. This saved 624 bytes. Share JSON document
+  serialization for HTTP, USB and NVS, preserving payloads and write
+  contracts, to save another 1,008 bytes in the measured build.
+  A Rust Matter dispatch and inlining trial passed all eight Rust tests
+  but grew the image by 48 bytes and was reverted. For C6 only, the
+  builder uses RustCrypto's compact software SHA-2 and AES backends
+  with the same algorithms and Matter options. With the local rebuilt
+  SDK the app fits at 1,958,896 bytes, leaving 7,184 bytes per slot.
+  The optimized ELF, IRAM helpers, USB manifest, offsets, partition
+  binary, OTA payload, package checksums and ZIP passed local checks.
+  Compact software AES-128 and SHA-256 passed known-answer vectors.
+  EN/DE setup and Local Mode browser and native HTTP, station config,
+  GPIO preferences, endpoint registry and status tests passed.
+  All eight Rust release tests passed with the compact flags. The
+  stock-SDK C3 SuperMini regression build and package checks passed at
+  1,949,696 bytes with its existing Rust backends and partition layout.
+  The owner-authorized same-version 0.1.64 C3 WLAN OTA installed this
+  setup portal and JSON update on the first upload. The reboot was
+  verified by uptime. The dashboard and compact status answered, all
+  16 assignments and the Alexa Matter pairing persisted, and all four
+  real stations were reachable in the 14-second uptime sample.
+  The owner-authorized first C6 USB flash confirmed an ESP32-C6FH4
+  revision v0.2 with 4 MiB flash after the board was reattached in
+  download mode. The former partition table area was blank. esptool
+  wrote and verified all four parts with sector erases limited to those
+  parts. After a manual RESET, USB confirmed LH-Bridge 0.1.64 and
+  setup AP mode with a matching configured SSID/key and no AP
+  configuration error. After owner Wi-Fi setup, USB confirmed home
+  mode and a LAN address. The unauthenticated login capability and the
+  dashboard GET both passed, with the C6 SuperMini board label visible.
+  BLE, Matter and OTA remain pending on C6 hardware.
+  Keep the exact hardware-tested USB and OTA images with SHA256SUMS in
+  `.tools/c6-sdk-trial/hardware-tested-baseline/`. Its app SHA-256 is
+  `09aa1e081709bab6b189b70e7fdb79d7d6ff76cdd60cb6c7e5fa6fdcbaadcdef`.
+  The release recipe built all five C6 profiles locally. Their app images
+  use 1,949,296 bytes on XIAO, 1,958,912 on Waveshare C6-DEV-KIT, and
+  1,958,896 on the other three. All five use DIO at 40 MHz and fit the
+  existing 1,966,080-byte slots. For the other four C6 boards, local build,
+  package and WebFlasher checks meet the owner's release requirements.
+  All 14 LH-Bridge 0.1.64 profiles passed local packaging and Pages
+  assembly with identical partition tables, matching USB and OTA app
+  payloads, and verified checksums and source ZIPs. All 28 Python tests,
+  the native C++ workflow checks, eight Rust release tests and the full
+  local browser suite passed.
+  Chromium verified all 14 selections and consent gates in EN/DE and
+  rejected wrong offsets, chip families and a different C6 board's
+  manifest. These builds are prepared locally for GitHub Pages.
 - The owner’s classic ESP32 runs 0.1.29 with four reachable stations and
   persistent Alexa Matter pairing. Owner-approved OTA from the observed
   0.1.28-rs-matter baseline succeeded with one upload. A live browser check
@@ -135,7 +227,7 @@ change. Keep current facts. User instructions win.
   via OTA to 0.1.45 were unverified.
 - Preserve the complete partition table including both 1.875 MiB app slots,
   NVS and OTA addresses. USB flash parts are bootloader at 0x1000 on classic or
-  0x0 on C3/S3, partition table at 0x8000, boot-app0 at 0xe000 and app at
+  0x0 on C3/S3/C6, partition table at 0x8000, boot-app0 at 0xe000 and app at
   0x10000. Match Rust targets, board chip IDs, offsets, USB and OTA manifests.
   Require checksum, app marker, correct chip and capacity. Never erase standard
   NVS except after an explicitly confirmed factory reset.
@@ -176,6 +268,130 @@ change. Keep current facts. User instructions win.
   Live EN/DE browser checks passed for all board selections and consent
   at 320, 390 and 1040 px. The demo exposes V1 selection and BSID
   validation in EN/DE, with network isolation verified.
+- The 0.1.57 trial stores station errors as typed one-byte codes. Preserve
+  their serialized strings, numeric BLE errors, retry and reachability
+  semantics. On C3, log free internal heap and the largest internal and
+  DMA blocks when the existing BLE memory guard rejects a job. Keep
+  the guard thresholds and retry scheduling unchanged. Compact status
+  snapshots omit detailed fields and still own a coherent copy through
+  both serialization passes. Preserve the full API and unlocked writes.
+  The C3 layout reduces the 16 station states from 2,304 to 832 bytes.
+  Compact station snapshots use 88 bytes each, down from at least 121
+  bytes including the previous trailing error string. Full snapshots
+  use 120 bytes each, including the error code.
+  All nine local 0.1.57 packages fit the existing slots. Bootloaders,
+  partition tables and boot-app0 match public 0.1.56. The owner-authorized
+  0.1.57 OTA succeeded on the C3 SuperMini on its first paced upload.
+  All 16 assignments and the Matter fabric persisted, and all four real
+  stations stayed reachable in 32 post-update status samples. One
+  sampled status showed BLE_NO_MEMORY before USB monitoring began.
+  The following passive 120-second USB sample captured 15 successful
+  reads of real stations and no new memory-guard rejection.
+- The 0.1.58 trial omits embedded Rust panic source locations with the
+  pinned toolchain's `-Zlocation-detail=none` target flag. The panic
+  handler reports the fault through the existing FFI. Preserve typed
+  diagnostics, separate debug ELFs, and the C3 no-outliner flag.
+  The local C3 SuperMini app uses 1,947,280 bytes, saving 3,072 bytes
+  from the local 0.1.57 build. The classic ESP32 app uses 1,942,528
+  bytes, saving 6,992 bytes. Both retain the existing slot layout.
+  Before the update, nine minutes of passive serial on 0.1.57 captured
+  73 successful reads from real stations and no BLE memory-guard
+  rejection or reboot. All four real stations stayed reachable in 126
+  compact and full status requests. The allocator hook logged 52
+  failed 2,312-byte internal/default requests and one 446-byte DMA
+  request. Periodic largest DMA blocks ranged from 5,364 to 11,764
+  bytes. These samples do not locate the earlier BLE_NO_MEMORY event.
+  The owner-authorized C3 SuperMini WLAN OTA succeeded on the first
+  paced upload. All 16 assignments and the Matter fabric persisted.
+  All four real stations stayed reachable in 96 post-update status
+  requests. The 225-second USB follow-up captured 32 successful real
+  station reads, no memory-guard rejection and no reboot. The allocator
+  hook still reported failures under dashboard polling.
+  All nine local packages and Pages assembly passed. The app savings
+  range from 3,072 to 8,944 bytes across profiles. Bootloaders, partition
+  tables and boot-app0 match public 0.1.56. Rust release tests with the
+  target flag and local dashboard and package tests passed.
+- The 0.1.59 dashboard schedules status requests after the previous
+  response. Use 5 s while idle and 2.5 s during a scan, pending/busy
+  station, observed startup, or the 30 s following a dashboard power
+  command. Suspend automatic status reads while the tab is hidden and
+  refresh on return. Keep commissioning quiet time, one in-flight
+  status request and restart/OTA suspension.
+  All nine local packages, Pages assembly, Python and browser tests
+  passed. The owner-authorized C3 SuperMini WLAN OTA succeeded on the
+  first paced upload and retained all 16 assignments and the Matter
+  fabric. Live status reported the four real stations reachable.
+  Two matched dashboard runs per version produced 30 visible status
+  replies in 75 s and eight in 20 s of simulated tab hiding on 0.1.58,
+  versus 13 and zero on 0.1.59. Both 0.1.59 runs refreshed within 51 ms
+  of the simulated return. Throttled allocator log lines fell from
+  12 and 12 to five and seven. One other browser navigation timed out;
+  a separate dashboard download and the retried browser run completed.
+  The second completed 0.1.59 run captured one BLE_NO_MEMORY guard
+  sample on station 2: 3,824 bytes free internal versus 4,096 required,
+  largest internal 2,548 versus 212 required, and largest DMA 564 bytes.
+  The guard fired on total free internal heap. All four real stations
+  stayed reachable in both completed 0.1.59 runs.
+- The 0.1.60 C3 trial defers an ordinary background BLE read once per
+  read cycle for 750 ms when the existing memory guard blocks it before
+  client creation. Preserve worker attempt counting, generation checks,
+  measured freshness, manual refreshes, writes and verification reads.
+  Record the before, lowest sampled, and after DMA block sizes of each
+  C3 dashboard, compact status and full status transfer. Retain the
+  current pacing, minimum DMA threshold and socket deadlines.
+  The owner-authorized C3 SuperMini OTA to 0.1.60 succeeded. All 24
+  requests in the live comparison completed. Full status reached a
+  308-byte DMA block and sampled a 996-byte median minimum. The
+  dashboard and compact status sampled minima of 4,084 and 1,972 bytes.
+  Two memory-guard refusals during a full response deferred background
+  reads. The four real stations stayed reachable in the status replies.
+- The 0.1.61 C3 trial deferred new routine reads for up to one second
+  during a full status transfer. It still sampled a 260-byte DMA block.
+  The 0.1.62 trial removes that pause and uses 512-byte serialization
+  blocks for full C3 status only. Keep the transport pacing, DMA guard,
+  response deadline, compact status and dashboard behavior.
+  All nine 0.1.62 builds, local packaging, Python and browser checks
+  passed. The parts before the app match public 0.1.56. The owner
+  authorized the C3 WLAN trials through 0.1.62. Its 16 assignments
+  and existing Matter fabric survived each OTA.
+  Two matched 0.1.62 runs completed all 48 HTTP requests. All four real
+  stations stayed reachable in the status replies. Median full-status
+  latency was 443 and 452 ms, versus 940 and 652 ms on 0.1.60.
+  The lowest sampled full-status DMA block was 596 bytes on 0.1.62
+  versus 308 on 0.1.60. DMA pressure remains present. The 0.1.62
+  USB follow-up observed 42 successful real station reads and no BLE
+  memory-guard rejection or reboot. Foreground and BLE stack
+  low-water marks were 6,936 and 3,328 bytes in these samples.
+- From 0.1.63, keep station settings Save available despite cached
+  scan or station command activity. The live configuration handler
+  still rejects unsafe saves. Show the translated rejection by the
+  Save button and preserve the draft. Keep maintenance, active
+  save/OTA, restart and uncertain-save gates.
+  The owner-authorized C3 OTA to 0.1.63 succeeded on its first upload;
+  all 16 assignments and the Alexa Matter fabric persisted. Live
+  Chromium at 390 px reproduced a disabled Save on 0.1.62 by supplying
+  a cached pending status and verified an enabled Save on 0.1.63.
+  The browser intercepted the save and simulated a BLE_BUSY response.
+  The inline error and preserved name draft were verified. No station
+  configuration write was sent to the device. All nine local packages
+  and the Python and browser suites passed.
+- The owner's C3 SuperMini on 0.1.63 rejected a four-name edit with
+  `ESP_ERR_NVS_NOT_ENOUGH_SPACE` at `nvs_set_str` for the 1,821-byte
+  station record. In 0.1.64 omit `alexa_compat=false` and
+  `off_state=sleep` from persisted station JSON. Restore omitted fields
+  through the existing defaults. Keep the NVS keys, write order, station
+  and Matter identities, and complete API fields.
+  The native HTTP/config test changed four names in a mixed 16-station
+  record, saved 468 bytes, restored every option and verified the API
+  response. The C3 SuperMini package passed checksum and OTA layout checks.
+  Its app uses 1,951,472 of 1,966,080 slot bytes. The owner-authorized
+  WLAN OTA succeeded on the first upload. All 16 assignments and the
+  Alexa Matter fabric persisted, and the four real stations reported
+  reachable after startup. The owner then saved all four new names in
+  one request. USB confirmed a complete successful reply, and the
+  authenticated status after reboot confirmed the four changes. All
+  16 assignments and the Matter fabric remained present. The four
+  real stations were reachable again within the 25-second uptime sample.
 - `tools/build_pages.py` assembles a clean site with the supported boards and the
   vendored ESP Web Tools bundle. The project root is the main WebFlasher.
   Retire the old installer URLs. The default classic manifest is
@@ -342,6 +558,10 @@ change. Keep current facts. User instructions win.
   confirmation. All twelve fictitious targets exhausted three attempts
   each by 162.5 s. One attempt logged BLE_NO_MEMORY during the test.
   All four real stations were left on.
+  A subsequent passive 100-second check on 0.1.52 showed successful reads
+  of all four real stations and no new BLE_NO_MEMORY events. The guard
+  still lacks measurements at the point of rejection. The captured heap
+  samples and follow-up are in the C3 memory list in docs/VALIDATION.md.
 - Confirm command delivery with separate read-only checks for at most 30 s
   from last send. Confirm only matching steady ON, Sleep or Standby. Keep
   command history latched independently of later state. Never auto-resend on
