@@ -1,13 +1,8 @@
 # Lighthouse Bridge
 
-Control up to 16 Valve Lighthouse V2 base stations over Bluetooth from a local
-dashboard, a local HTTP API, or a Matter controller. The bridge uses the
-Rust rs-matter stack and presents V2 stations as individual Matter lights.
-
-The 0.1.56 trial also supports HTC Vive Lighthouse V1 over Bluetooth.
-Add a V1 station in the dashboard using its Bluetooth address and the
-eight-digit BSID from the label. V1 supports individual and group On/Off
-through the dashboard, local API and GPIO. Matter continues to expose V2.
+Control up to 16 Lighthouse V1 and V2 base stations over Bluetooth from
+a local dashboard, a local HTTP API, or a Matter controller. The bridge
+uses the Rust rs-matter stack and presents stations as individual Matter lights.
 
 [**Open the WebFlasher →**](https://traumlewis.github.io/Lighthouse-Bridge/) ·
 [Setup guide](docs/WEBFLASHER.md) · [Version history](VERSION.md)
@@ -42,13 +37,6 @@ through the dashboard, local API and GPIO. Matter continues to expose V2.
 | Waveshare ESP32-C6-Zero / Zero-M | ESP32-C6FH8, 8 MB flash, native USB |
 | Waveshare ESP32-C6-DEV-KIT | N8/N16 and header variants, native USB Serial/JTAG through the onboard hub |
 | ESP32-C6 SuperMini | 4 MB flash, native USB |
-
-The classic ESP32 and C3 SuperMini were tested with four physical stations and
-Alexa. The C6 SuperMini booted after USB installation and served its dashboard
-after joining home Wi-Fi. Physical BLE, Matter and OTA testing is pending on
-the C6 SuperMini. The other four C6 profiles were verified through local
-build, package and WebFlasher checks. All C6 profiles use the first 4 MiB and
-the existing two OTA slots.
 
 ## Features
 

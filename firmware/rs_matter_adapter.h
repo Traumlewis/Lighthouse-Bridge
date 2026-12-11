@@ -2,7 +2,6 @@
 #include "rs_runtime.h"
 #include "matter_config.h"
 #include "rs_matter_commands.h"
-#include <mdns.h>
 void processSerial();
 constexpr char kMatterBridgeName[] = "Lighthouse-Bridge";
 std::atomic<bool> matterInitializing{false}, matterReady{false}, matterPaired{false};
@@ -137,7 +136,12 @@ bool matterBridgeBegin() {
   const uint32_t began=millis();
   int state=0;
   while((state=lh_rs_pump())==0 && millis()-began<15000){server.handleClient();processSerial();delay(2);}
-  if(state!=1 || !matterRefreshInfo()){rsStarted=false;matterError="MATTER_START_FAILED";return false;}
+  if(state!=1 || !matterRefreshInfo()){
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+    lh_rs_stop(); // Release UDP sockets before starting HTTP-only mDNS.
+#endif
+    rsStarted=false;matterError="MATTER_START_FAILED";return false;
+  }
   matterReady=true;matterError="";matterStartupPhase="ready";
   Serial.println("rs-matter endpoints ready; no startup power commands sent.");
   return true;
@@ -190,8 +194,9 @@ void emitMatterInfo() {
       if (!matterStation(configs[i])) continue;
       auto item = list.createNestedObject();
       item["id"] = configs[i].id; item["name"] = configs[i].name;
-      item["reachable"] = freshMeasurement(states[i],now);
-      item["observed_raw"] = states[i].observed; item["observed_ms"] = states[i].observedMs;
+      item["reachable"] = matterReachable(configs[i],states[i],now);
+      item["observed_raw"] = configs[i].bsid ? -1 : states[i].observed;
+      item["observed_ms"] = states[i].observedMs;
       item["command_status"] = commandStatus(states[i],now);
       if (!doc["station_id"].as<unsigned>()) {
         doc["station_id"] = configs[i].id; doc["station_name"] = configs[i].name;
@@ -217,10 +222,12 @@ bool matterOpenCommissioning() {
 }
 void matterSetHostname(const String& value) {
   // rs-matter owns its DNS-SD responder. Never stop it through Arduino mDNS.
+#if !defined(CONFIG_IDF_TARGET_ESP32C6)
   if (usingLocalWifi() && !rsStarted) {
     MDNS.end(); if (MDNS.begin(value.c_str())) MDNS.addService("http","tcp",80);
     return;
   }
+#endif
   (void)value; // The responder reloads the saved hostname on its next check.
 }
 extern "C" uint32_t lh_rs_observed(uint16_t endpoint) {
@@ -229,13 +236,21 @@ extern "C" uint32_t lh_rs_observed(uint16_t endpoint) {
     if(!matterStation(configs[i])) continue;
     const int binding=matterBindingIndex(*matterRegistry,configs[i].hueId,configs[i].mac);
     if(binding>=0 && matterRegistry->entries[binding].endpoint==endpoint)
-      return (measuredOn(states[i])?1:0) | (freshMeasurement(states[i],millis())?2:0);
+      return (matterOn(configs[i],states[i])?1:0) | (matterReachable(configs[i],states[i],millis())?2:0);
   }
   return 0;
 }
 void matterBridgeLoop() {
-  if(!rsStarted) return;
+  if(!rsStarted) {
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+    lh_rs_mdns_recovery(usingLocalWifi());
+#endif
+    return;
+  }
   if(lh_rs_pump()<0){
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+    rsStarted=false;
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
     if (commissioningQuiet) endCommissioningQuiet();
 #endif

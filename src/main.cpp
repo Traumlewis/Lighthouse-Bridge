@@ -1,7 +1,9 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include "rs_runtime.h"
+#if !defined(CONFIG_IDF_TARGET_ESP32C6)
 #include <ESPmDNS.h>
+#endif
 #include <NimBLEDevice.h>
 #include <Preferences.h>
 #include <WebServer.h>
@@ -20,6 +22,7 @@
 #include "ota_receiver.h"
 #include "bridge_core.h"
 #include "web_ui_gzip.h"
+#include "wifi_portal_gzip.h"
 #include "status_api.h"
 #include "startup_sequence.h"
 #include "config_stream.h"
@@ -652,9 +655,10 @@ void bleWorker(void*) {
           { Lock lock; if (states[selected].generation != generation) break; }
         }
         error = StationError::None;
+        observed = -1;
         sent = accessPower(config, &target, observed, error, bleError);
-        if (sent) break;
-        logBleFailure(config.id, stationErrorName(error), bleError, attempt, config.addressType);
+        if (sent && (remoteOnly || !v1WriteNeedsRetry(config,target,sent,observed))) break;
+        if (!sent) logBleFailure(config.id, stationErrorName(error), bleError, attempt, config.addressType);
         if (attempt + 1 < kCommandAttempts) {
           recoverCommandAddress = bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT);
           const uint32_t backoff = 600 * (attempt + 1) + esp_random() % 301;
@@ -1355,7 +1359,9 @@ void startServices() {
     void failed(const char* code) {
       if (strcmp(bleStartupError.load(),"BLE_STARTING") == 0)
         bleStartupError = strcmp(code,"MATTER_START_FAILED") == 0 ? matterError.load() : code;
+#if !defined(CONFIG_IDF_TARGET_ESP32C6)
       if (!MatterBridgeInitializer::started() && MDNS.begin(hostname.c_str())) MDNS.addService("http","tcp",80);
+#endif
       Serial.printf("BLE startup failed: error=%s, free=%u, largest=%u; HTTP recovery remains available.\n",
         bleStartupError.load(),ESP.getFreeHeap(),ESP.getMaxAllocHeap());
     }
@@ -1461,6 +1467,12 @@ void setup() {
     auto denied = [] { wifiManager.server->send(403, "text/plain", "Use the signed-in Bridge firmware update page."); };
     wifiManager.server->on("/update", HTTP_ANY, denied, [] {});
     wifiManager.server->on("/u", HTTP_ANY, denied, [] {});
+    wifiManager.server->on("/wifi-portal.css", HTTP_GET, [] {
+      wifiManager.sendAsset("text/css; charset=utf-8", WIFI_PORTAL_CSS_GZIP, sizeof(WIFI_PORTAL_CSS_GZIP));
+    });
+    wifiManager.server->on("/wifi-portal.js", HTTP_GET, [] {
+      wifiManager.sendAsset("text/javascript; charset=utf-8", WIFI_PORTAL_JS_GZIP, sizeof(WIFI_PORTAL_JS_GZIP));
+    });
     wifiManager.server->on("/",HTTP_GET,[] {
       if (!wifiManager.beginCustomRoot()) return;
       String page = kRsWifiPortalPage;
@@ -1524,6 +1536,9 @@ void setup() {
     WiFi.setAutoReconnect(false);
     localApReady = WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0)) &&
       WiFi.softAP(apName.c_str(),accessKey.c_str(),1,false,4);
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+    if (localApReady) WiFi.softAPenableIPv6();
+#endif
     if (localApReady) { Serial.println("Local Wi-Fi ready: http://192.168.4.1/"); emitWifiInfo(); return; }
     Serial.println("LOCAL_WIFI_START_FAILED; opening setup recovery.");
     localWifiMode = false; // Saved choice stays intact; the setup portal remains recovery.

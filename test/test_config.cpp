@@ -70,7 +70,7 @@ int main() {
  error.clear();
  assert(parseStationList(doc.as<JsonVariantConst>(),next,old,counter,false,false,error));
  assert(next[0].id==1&&next[0].hueId==6&&matterStation(next[0]));
- assert(next[1].bsid==0x0012abcd&&!matterStation(next[1])&&next[1].offState==Target::Sleep);
+ assert(next[1].bsid==0x0012abcd&&matterStation(next[1])&&next[1].offState==Target::Sleep);
  doc.clear();writeStationList(doc.to<JsonArray>(),next,true);
  assert(doc[1]["bsid"]=="0012ABCD"&&doc[1]["address_type"]==1);
  assert(parseStationList(doc.as<JsonVariantConst>(),restored,nullptr,counter,true,false,error));

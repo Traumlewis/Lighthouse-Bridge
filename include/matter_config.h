@@ -44,10 +44,14 @@ inline bool seedMatterRegistry(const StationConfig* current, MatterRegistry& out
   // The original single-station prototype used child 1 and aggregator 2.
   bool first = true;
   for (unsigned i = 0; i < kStations; ++i) {
-    if (!matterStation(current[i])) continue;
+    if (!matterStation(current[i]) || current[i].bsid) continue;
     if (first) { if (!appendMatterBinding(out,current[i],1,error)) return false; first = false; }
     else if (!allocateMatterBinding(out,current[i],error)) return false;
   }
+  // Keep the legacy V2 allocation order even when migrating without a registry.
+  for (unsigned i = 0; i < kStations; ++i)
+    if (matterStation(current[i]) && current[i].bsid &&
+        !allocateMatterBinding(out,current[i],error)) return false;
   return true;
 }
 // Keep current + proposed bindings until the station record is committed. A

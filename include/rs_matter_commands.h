@@ -18,8 +18,8 @@ inline MatterCommandAcceptance acceptRsMatterCommand(const StationConfig* config
     if (!matterStation(configs[i])) continue;
     const int binding = matterBindingIndex(registry,configs[i].hueId,configs[i].mac);
     if (binding < 0 || registry.entries[binding].endpoint != endpoint) continue;
-    if (command == 2 && !freshMeasurement(states[i],now)) return result;
-    result.on = command == 2 ? !measuredOn(states[i]) : command == 1;
+    if (command == 2 && !matterReachable(configs[i],states[i],now)) return result;
+    result.on = command == 2 ? !matterOn(configs[i],states[i]) : command == 1;
     request(states[i],result.on ? Target::On : offTarget(configs[i]),now);
     result.station = configs[i].id;
     break;

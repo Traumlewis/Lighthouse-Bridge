@@ -8,6 +8,10 @@ import struct
 ROOT = Path(__file__).resolve().parents[1]
 APP_LIMIT = 0x1e0000
 LOGO_SOURCE = 'site/lhb-logo.svg'
+PORTAL_ASSETS = (
+    ('WIFI_PORTAL_CSS_GZIP', 'src/wifi_portal.css'),
+    ('WIFI_PORTAL_JS_GZIP', 'src/wifi_portal.js'),
+)
 
 
 def validate_segments(segments, chip_id=0, boot_offset=0x1000, flash_mib=4):
@@ -40,27 +44,47 @@ def validate_segments(segments, chip_id=0, boot_offset=0x1000, flash_mib=4):
         raise ValueError('Firmware must keep the existing complete partition layout')
 
 
-def dashboard_html(version, board_label):
+def manifest_filename(board_id):
+    return 'manifest.json' if board_id == 'esp32' else f'rs-matter-{board_id}-manifest.json'
+
+
+def dashboard_html(version, board_label, board_id=None):
     logo = (ROOT / LOGO_SOURCE).read_text().strip()
     html = (ROOT / 'src/dashboard.html').read_text()
     return (html.replace('@FIRMWARE_VERSION@', version)
                 .replace('@BOARD_LABEL@', escape(board_label))
+                .replace('@UPDATE_MANIFEST@', manifest_filename(board_id) if board_id else '')
                 .replace('@LHB_LOGO@', logo))
 
 
-def render_dashboard(version, board_label, html_path):
+def gzip_asset(data):
     from zopfli.gzip import compress
 
-    html = dashboard_html(version, board_label)
+    compressed = compress(data, numiterations=15)
+    if gzip.decompress(compressed) != data:
+        raise ValueError('Compressed asset round-trip failed')
+    return compressed
+
+
+def flash_bytes(symbol, content):
+    return (f'const unsigned char {symbol}[] PROGMEM = {{'
+            + ','.join(str(byte) for byte in content) + '};\n')
+
+
+def render_portal_assets():
+    return '#pragma once\n' + ''.join(
+        flash_bytes(symbol, gzip_asset((ROOT / path).read_bytes()))
+        for symbol, path in PORTAL_ASSETS
+    )
+
+
+def render_dashboard(version, board_label, board_id, html_path):
+    html = dashboard_html(version, board_label, board_id)
     html_path.write_text(html)
-    compressed = compress(html.encode(), numiterations=15)
-    if gzip.decompress(compressed) != html.encode():
-        raise ValueError('Compressed dashboard round-trip failed')
+    compressed = gzip_asset(html.encode())
     etag = hashlib.sha256(compressed).hexdigest()
     return (
-        '#pragma once\nconst unsigned char WEB_UI_GZIP[] PROGMEM = {'
-        + ','.join(str(byte) for byte in compressed)
-        + '};\n'
+        '#pragma once\n' + flash_bytes('WEB_UI_GZIP', compressed)
         + f'const char WEB_UI_ETAG[] = "\\"{etag}\\"";\n'
         + 'constexpr char kLhbLogoSvg[] = R"LHLOGO('
         + (ROOT / LOGO_SOURCE).read_text().strip()

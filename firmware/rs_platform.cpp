@@ -107,6 +107,23 @@ extern "C" bool lh_rs_net(NetInfo* out) {
   for(unsigned i=0;i<out->ipv6_count;++i) memcpy(out->ip6[i],addresses[i].addr,16);
   return true;
 }
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+extern "C" bool lh_rs_recovery_net(NetInfo* out, bool local) {
+  if (!local) return lh_rs_net(out);
+  *out={};
+  esp_netif_t* net=esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (!net || !esp_netif_is_netif_up(net)) return false;
+  esp_netif_ip_info_t ip{};
+  if (esp_netif_get_ip_info(net,&ip)!=ESP_OK) return false;
+  memcpy(out->ip4,&ip.ip.addr,sizeof(out->ip4));
+  out->interface=esp_netif_get_netif_impl_index(net);
+  esp_ip6_addr_t addresses[CONFIG_LWIP_IPV6_NUM_ADDRESSES]{};
+  out->ipv6_count=std::max(0,std::min(esp_netif_get_all_ip6(net,addresses),4));
+  for (unsigned i=0;i<out->ipv6_count;++i) memcpy(out->ip6[i],addresses[i].addr,16);
+  out->connected=true;
+  return true;
+}
+#endif
 extern "C" int lh_rs_socket(uint16_t port,const uint8_t* ip4,uint32_t interface) {
   int fd=socket(AF_INET6,SOCK_DGRAM,IPPROTO_UDP); if(fd<0) return -1;
   int yes=1,no=0; setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
@@ -148,6 +165,11 @@ extern "C" int lh_rs_send(int fd,const uint8_t* data,size_t size,const WireAddr*
 extern "C" bool lh_rs_multicast(int fd,bool join,const uint8_t* group,uint32_t interface) {
   if(group[10]==0xff && group[11]==0xff) {
     ip_mreq req{};memcpy(&req.imr_multiaddr,group+12,4);req.imr_interface.s_addr=WiFi.localIP();
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+    auto* ap=esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    if (ap && esp_netif_get_netif_impl_index(ap)==static_cast<int>(interface))
+      req.imr_interface.s_addr=WiFi.softAPIP();
+#endif
     return setsockopt(fd,IPPROTO_IP,join?IP_ADD_MEMBERSHIP:IP_DROP_MEMBERSHIP,&req,sizeof(req))==0;
   }
   ipv6_mreq req{};memcpy(&req.ipv6mr_multiaddr,group,16);req.ipv6mr_interface=interface;

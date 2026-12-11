@@ -9,7 +9,7 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from build_rs_matter import BOARDS, ROOT, SEGMENTS, VERSION
-from firmware_assets import LOGO_SOURCE, dashboard_html, validate_segments
+from firmware_assets import LOGO_SOURCE, dashboard_html, manifest_filename, validate_segments
 from ota_package import unpack
 
 
@@ -62,8 +62,7 @@ def publish_board(output, board_id, board):
 
     for name in (*names, 'SHA256SUMS', 'build-info.json', f'lighthouse-bridge-{VERSION}.zip'):
         shutil.copy2(source / name, destination)
-    manifest_name = 'manifest.json' if board_id == 'esp32' else f'rs-matter-{board_id}-manifest.json'
-    shutil.copy2(source / 'manifest.json', output / manifest_name)
+    shutil.copy2(source / 'manifest.json', output / manifest_filename(board_id))
     return segments[1][1]
 
 

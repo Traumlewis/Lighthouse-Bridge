@@ -84,7 +84,7 @@ struct StationConfig {
   Target offState = Target::Sleep;
 };
 inline bool matterStation(const StationConfig& config) {
-  return config.id && config.mac[0] && !config.bsid;
+  return config.id && config.mac[0];
 }
 inline Target offTarget(const StationConfig& config) {
   return config.offState;
@@ -139,6 +139,15 @@ constexpr uint32_t kMeasurementLifetimeMs = 60000;
 inline bool freshMeasurement(const StationReading& state, uint32_t now) {
   return state.reachable && state.observed >= 0 && now - state.observedMs < kMeasurementLifetimeMs;
 }
+inline bool knownV1Command(int observed) {
+  return observed == kV1LastOn || observed == kV1LastOff;
+}
+inline bool matterOn(const StationConfig& config, const StationState& state) {
+  return config.bsid ? state.observed == kV1LastOn : measuredOn(state);
+}
+inline bool matterReachable(const StationConfig& config, const StationState& state, uint32_t now) {
+  return freshMeasurement(state, now) && (!config.bsid || knownV1Command(state.observed));
+}
 constexpr uint32_t kHueTargetWindowMs = 30000;
 inline bool hueTargetPending(const StationReading& state, uint32_t now) {
   // Owner-approved Alexa compatibility window. Never change measured data or
@@ -155,6 +164,9 @@ inline bool matchesTarget(Target target, int observed) {
     return (target == Target::On && observed == kV1LastOn) ||
            (target == Target::Sleep && observed == kV1LastOff);
   return observed == (target == Target::On ? 0x0b : static_cast<int>(target));
+}
+inline bool v1WriteNeedsRetry(const StationConfig& config, Target target, bool sent, int observed) {
+  return config.bsid && sent && knownV1Command(observed) && !matchesTarget(target, observed);
 }
 inline bool awaitingConfirmation(const StationReading& state, uint32_t now) {
   return state.hasRequest && state.sent && !state.commandConfirmed &&
@@ -262,7 +274,9 @@ inline void recordRead(StationState& state, int observed, uint32_t now, StationE
     if (awaitingConfirmation(state, now) && matchesTarget(state.requested, observed))
       state.commandConfirmed = true;
     state.readFailures = 0; state.reachable = true;
-    state.observed = observed; state.observedMs = now;
+    if (observed != kV1LastUnknown || !knownV1Command(state.observed)) {
+      state.observed = observed; state.observedMs = now;
+    }
   } else {
     if (state.readFailures < 255) ++state.readFailures;
     // Keep a recent measurement usable after one failed read cycle, but never
@@ -314,7 +328,9 @@ inline void finish(StationState& state, uint32_t generation, bool sent,
   state.lastReadAttemptMs = now;
   state.reachable = observed >= 0;
   state.readFailures = observed >= 0 ? 0 : (sent ? 1 : 2);
-  if (observed >= 0) { state.observed = observed; state.observedMs = now; }
+  if (observed >= 0 && (observed != kV1LastUnknown || !knownV1Command(state.observed))) {
+    state.observed = observed; state.observedMs = now;
+  }
   if (generation != state.generation) return;
   state.commandAttempt = 0;
   state.sent = sent;

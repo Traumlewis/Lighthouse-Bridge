@@ -43,5 +43,24 @@ int main() {
   assert(!acceptRsMatterCommand(configs,states,registry,0,1,600,true,false).station);
   assert(!acceptRsMatterCommand(configs,states,registry,2,1,600,true,false).station);
   assert(!acceptRsMatterCommand(configs,states,registry,0xffff,1,600,true,false).station);
+  configs[0].bsid=0x0012abcd;
+  const auto endpoint=registry.entries[0].endpoint;
+  StationState v1;
+  recordRead(v1,kV1LastUnknown,1,StationError::None);
+  assert(!matterReachable(configs[0],v1,2));
+  states[0]=v1;
+  assert(!acceptRsMatterCommand(configs,states,registry,endpoint,2,2,true,false).station);
+  recordRead(states[0],kV1LastOn,100,StationError::None);
+  recordRead(states[0],kV1LastUnknown,200,StationError::None);
+  assert(matterOn(configs[0],states[0])&&matterReachable(configs[0],states[0],200));
+  assert(states[0].observedMs==100&&!matterReachable(configs[0],states[0],60100));
+  auto toggle=acceptRsMatterCommand(configs,states,registry,endpoint,2,250,true,false);
+  assert(toggle.station==1&&!toggle.on&&states[0].requested==Target::Sleep);
+  assert(v1WriteNeedsRetry(configs[0],Target::Sleep,true,kV1LastOn));
+  assert(!v1WriteNeedsRetry(configs[0],Target::Sleep,true,kV1LastOff));
+  assert(!v1WriteNeedsRetry(configs[0],Target::Sleep,true,kV1LastUnknown));
+  assert(!v1WriteNeedsRetry(configs[1],Target::Sleep,true,11));
+  finish(states[0],states[0].generation,true,kV1LastOff,300,StationError::None);
+  assert(states[0].commandConfirmed&&!matterOn(configs[0],states[0]));
   puts("rs-matter: 16 endpoint commands, measured state, coalescing, fresh toggle, maintenance gates passed.");
 }

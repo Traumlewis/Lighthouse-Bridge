@@ -1,5 +1,15 @@
 # Version history
 
+## V1 Matter, update checks, and flash savings — LH-Bridge 0.1.65
+
+- Expose V1 stations as Matter lights using the last recognized Bluetooth
+  On/Off reply. Keep existing V2 identities and measured states.
+- Check the latest firmware for the installed board when the Wi-Fi update
+  panel opens. Installation still requires selecting an update package.
+- Reuse Rust mDNS for C6 web access in Local Mode and after a Matter startup
+  or runtime failure.
+- Omit the Matter console QR renderer and compress the Wi-Fi setup assets.
+
 ## ESP32-C6 board profiles — LH-Bridge 0.1.64
 
 - Add profiles for the Espressif DevKitC-1, Seeed XIAO, Waveshare

@@ -9,6 +9,10 @@ uint32_t lh_rs_allocation_failures();
 void lh_rs_emit_network_diagnostics();
 bool lh_rs_begin(const RsConfig* configuration);
 int lh_rs_pump();
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+void lh_rs_stop();
+void lh_rs_mdns_recovery(bool local);
+#endif
 bool lh_rs_open();
 bool lh_rs_pending();
 size_t lh_rs_stack_bytes();

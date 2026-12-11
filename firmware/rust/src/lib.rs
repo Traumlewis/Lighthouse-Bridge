@@ -100,6 +100,13 @@ pub unsafe extern "C" fn lh_rs_pump() -> i32 {
         }
     }
 }
+#[cfg(feature = "c6-mdns-recovery")]
+#[no_mangle]
+pub unsafe extern "C" fn lh_rs_stop() {
+    READY = false;
+    OPEN_REQUEST = false;
+    TASK = None;
+}
 #[no_mangle]
 pub unsafe extern "C" fn lh_rs_open() -> bool {
     if !READY {
@@ -181,9 +188,9 @@ async fn run() -> Result<(), Error> {
     let mut random = crypto.rand()?;
     let model = model::Model::new(&mut random);
     let mut store = platform::Store;
-    stack.startup(&crypto, &mut store).await?;
-    // Pairing is opened explicitly only after C++ has a usable BLE worker.
-    stack.matter().close_comm_window(&())?;
+    // Restore Matter state without the stack's automatic commissioning or
+    // console QR output. The dashboard opens pairing explicitly when ready.
+    stack.matter().startup(&stack.matter().kv(&mut store))?;
     platform::seed_wifi(stack, &mut store).await?;
     let kv = stack.kv(store);
     unsafe {

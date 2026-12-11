@@ -94,6 +94,10 @@ change. Keep current facts. User instructions win.
   The optimized ELF, IRAM helpers, USB manifest, offsets, partition
   binary, OTA payload, package checksums and ZIP passed local checks.
   Compact software AES-128 and SHA-256 passed known-answer vectors.
+  Future flash optimization: check the C6 linker map for crypto code
+  duplicated between RustCrypto and mbedTLS. Measure the overlap first.
+  If a trial saves meaningful space, verify Wi-Fi setup, Matter pairing
+  and reconnect after reboot, and a complete WLAN OTA before adopting it.
   EN/DE setup and Local Mode browser and native HTTP, station config,
   GPIO preferences, endpoint registry and status tests passed.
   All eight Rust release tests passed with the compact flags. The
@@ -162,6 +166,23 @@ change. Keep current facts. User instructions win.
   loaded it on both live pages. All nine live 0.1.55 packages passed checks.
   Embed the same SVG in the demo, device dashboard and custom Wi-Fi pages.
   Include it in firmware source packages and the source fingerprint.
+  Serve the setup portal's shared CSS and language script as same-origin
+  gzip assets from the setup AP; include both source assets in packages
+  and the source fingerprint. Keep dynamic SSID and local-mode confirmation
+  tokens in the HTML generated on the device.
+  The local portal asset trial saved 2,576 bytes on ESP32, 2,512 on C3
+  SuperMini, 2,560 on S3 SuperMini, and 2,512 on C6 SuperMini compared
+  with the preceding QR-free builds. The C6 image leaves 55,888 bytes
+  per OTA slot. All four package checks and the Python suite passed.
+  Chromium loaded the generated gzip assets over HTTP and passed EN/DE
+  portal layout and language continuity, Local Mode, and dashboard
+  regressions. The owner confirmed the setup portal works over the
+  physical C6 SuperMini setup AP with the compressed assets.
+  The owner-authorized C6 SuperMini USB update backed up and verified
+  the preceding app, then wrote and verified the active app0 image.
+  After boot, all four saved stations were reachable and the existing
+  Matter fabric remained ready. Home Wi-Fi HTTP, the .local address,
+  and operational Matter DNS-SD answered.
   Actions run 47856474655 published 0.1.55 from 18e330d. The logo rendered
   on the live WebFlasher and demo, and in local dashboard and Wi-Fi setup
   checks. All nine local and live packages passed artifact verification.
@@ -183,6 +204,22 @@ change. Keep current facts. User instructions win.
   The OTA picker styles the native file input with translated empty-state
   text and shows the selected filename. Keep native keyboard access, the
   required `.lhota` input and the separate Install update action.
+  The signed-in Wi-Fi update panel fetches only the public manifest for
+  the firmware's specific board when opened. Compare numeric versions,
+  omit credentials and referrers, and cancel a check on close or sign-out.
+  The dashboard demo does not perform manifest requests.
+  The local browser checks covered a newer release, an equal and older
+  release, invalid data, an unavailable network, and no request while
+  collapsed. Manifest rendering was checked for all 14 profiles.
+  The owner-authorized C6 SuperMini OTA installed the V1 Matter and
+  version-check trial on the first paced WLAN upload. The bridge
+  confirmed installation, rebooted, and served the exact new dashboard
+  payload. All four saved stations were reachable and the existing
+  Matter fabric persisted. Live Chromium observed zero public manifest
+  requests before opening the panel and one board-specific request
+  on open. The installed and published versions both displayed 0.1.64.
+  Release these changes as 0.1.65 so the version checker distinguishes
+  the new WebFlasher packages from 0.1.64.
   Keep Identify and Remove side by side in each station header. If the
   title and actions need more space, wrap the action pair together.
   The owner-approved WLAN OTA installed a local 0.1.47 layout test build
@@ -479,9 +516,15 @@ change. Keep current facts. User instructions win.
 - The V1 trial uses the same worker for discovery and power, with an
   optional validated eight-digit BSID and saved V1 address type. Missing
   BSID fields in stored configurations identify V2. V1 supports On and
-  Sleep. Read the echoed command separately from the reported V2 power
-  measurement. Keep V1 out of Matter until its controller behavior is
-  tested. Preserve existing V2 identities and generation checks.
+  Sleep. Publish assigned V1 stations as Matter endpoints using the last
+  recognized Bluetooth On/Off echo. Mark an unknown or stale echo
+  unavailable for Matter and keep V2 measured states and identities.
+  A successful Wi-Fi-mode V1 write with an opposite echo can use the
+  existing three-attempt budget. A read failure alone does not resend a
+  successful write. Preserve Remote Mode and generation checks. Physical
+  V1 controller verification is pending.
+  Local migration and command tests passed with mixed V1 and V2 entries.
+  All four representative chip-family packages fit the existing slots.
 - Use fixed local IDs 1–16 and allocate the lowest free one. Reserve retained
   IDs first, sort by ID and never renumber survivors. Keep persisted
   `hue_id` and `next_id` migration fields and their existing identity semantics.
@@ -591,7 +634,51 @@ change. Keep current facts. User instructions win.
   exception. Keep metadata sorted by actual endpoint ID and retain direct
   and wildcard Descriptor regression coverage. Power commands enqueue physical
   work. Matter OnOff and Reachable report measurements.
+- The local C6 mDNS trial reuses rs-matter's DNS response builder for HTTP
+  discovery in Local Mode and after a Matter startup or runtime failure.
+  Keep the recovery responder on the foreground task and on the active
+  Wi-Fi interface. Close Matter sockets before starting it, preserve
+  hostname lookups and `_http._tcp` discovery, and never advertise a
+  Matter service from recovery. The C6 linker must exclude Espressif
+  mDNS; keep the existing fallback on the other chips. The owner confirmed
+  physical .local access on the C6 SuperMini in Local Mode and with an
+  induced Matter startup failure.
+  The local SuperMini image uses 1,925,536 bytes, down 33,360 bytes from
+  the published image, and leaves 40,544 bytes in each OTA slot.
+  Native Rust tests passed for Matter discovery and simulated hostname
+  and HTTP service queries on both the AP and the home Wi-Fi interface.
+  All five local C6 packages passed linker, USB layout, OTA payload, ZIP
+  and checksum checks. Against 0.1.64 they save 33,360–33,376 app bytes.
+  The local C3 SuperMini regression build passed the same package checks
+  and still links Espressif mDNS.
+  The owner-authorized C6 SuperMini USB update verified the previous app
+  against the saved baseline, then wrote and verified only the active
+  app0 image. After startup, Wi-Fi and HTTP responded, USB reported four
+  saved station assignments and an existing ready Matter fabric, and
+  mDNS resolved the dashboard hostname over multicast and direct UDP.
+  The operational Matter PTR query also received a reply. This exercise
+  covered the regular home-Wi-Fi path.
+  In a later read-only sample the C6 was ready with four reachable stations,
+  no fabric, and a closed commissioning window. HTTP returned 200, but
+  multicast and direct hostname and operational discovery requests had no
+  reply. The pinned Matter responder answers queries per advertised service,
+  so a healthy runtime with no fabric and no open window also omits its host
+  address answer. This state does not activate the startup recovery responder.
 - Commission over saved home Wi-Fi and DNS-SD only. No window on startup.
+  Restore persisted Matter state directly through `Matter::startup`.
+  The firmware linker rejects the unused console QR renderer. Preserve
+  the dashboard's explicit commissioning and 11-digit manual code.
+  The local QR-free builds saved 13,632 bytes on ESP32, 12,832 on C3
+  SuperMini, 15,568 on S3 SuperMini, and 12,832 on C6 SuperMini compared
+  with their preceding local builds. The C6 image is 1,912,704 bytes with
+  53,376 bytes free per OTA slot. All four builds passed packaging and
+  checksum verification. Eight Rust release tests with C6 mDNS recovery
+  and 28 Python tests passed.
+  The owner-authorized C6 USB trial wrote and verified the active app0
+  image. A separate USB UART reset exited download mode. USB reported
+  four reachable stations, the existing ready Matter fabric, and a
+  closed commissioning window. HTTP, the .local address, and operational
+  Matter DNS-SD answered on the home network after boot.
   Explicit personal-session renewal opens a fresh 15-minute Basic window
   after Matter/BLE readiness. Coalesce pending requests, bind the pairing code
   to the active window and clear it on close, failure, logout or restart.

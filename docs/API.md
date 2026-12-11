@@ -11,7 +11,7 @@ Base address: `http://<ESP32-IP>`. Integrations use `X-API-Key: <key>` as before
 The web dashboard uses an HttpOnly session instead. HTTP Basic has been replaced
 by the web login. Mutations require `Content-Type: application/json`. CORS is not enabled.
 
-## LH-Bridge 0.1.56 Lighthouse V1 trial
+## Lighthouse V1
 
 Set `bsid` to the eight hexadecimal characters on a V1 station's label.
 Its Bluetooth `address_type` is 0 for public or 1 for random. The dashboard
@@ -21,8 +21,9 @@ existing assignment's type. An empty `bsid` explicitly selects V2.
 V1 supports `on`, `off` and `sleep`. Standby targets V2 only. The V1
 status reports `last_command` as `on`, `off` or `unknown`, with the physical
 power measurement left unknown. V1 reachability reflects a recent
-successful read. V1 assignments are available to the dashboard, local
-API and GPIO, while Matter continues to expose configured V2 stations.
+successful read. V1 assigns an individual Matter endpoint with On/Off
+derived from the last recognized command. Matter availability also
+requires that command to be recent. V2 continues to report measured power.
 
 ## rs-matter 0.1.23 network names and station information
 
@@ -441,6 +442,8 @@ Default legacy names remain until a custom name is saved. Credentials/key unchan
 Requires a personal-password browser session and a second app
 partition. API keys/bootstrap sessions cannot prepare, inspect or upload updates.
 The partition table and NVS locations do not change.
+Opening the update panel makes a browser-only request to the board's public
+WebFlasher manifest to compare the installed and published versions.
 
 1. `POST /api/ota/prepare`, JSON `{}`: pauses new BLE jobs, waits for any current
    background read/cleanup. Commands/discovery/maintenance return `409 BLE_BUSY`.

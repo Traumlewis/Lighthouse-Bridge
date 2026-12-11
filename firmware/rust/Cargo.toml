@@ -1,6 +1,6 @@
 [package]
 name = "lighthouse-rs-matter"
-version = "0.1.64"
+version = "0.1.65"
 edition = "2021"
 license = "MIT"
 
@@ -9,6 +9,7 @@ crate-type = ["staticlib"]
 
 [features]
 matter-warn-log = ["log/release_max_level_warn"]
+c6-mdns-recovery = []
 
 [dependencies]
 rs-matter = { git = "https://github.com/project-chip/rs-matter", rev = "43f61585a439f1a1e90924b696a6280850ef0145", default-features = false, features = ["rustcrypto", "groups", "log", "stack-max-im-buffers-4", "stack-max-responders-2", "stack-max-subscriptions-8"] }

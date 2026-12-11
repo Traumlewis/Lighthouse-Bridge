@@ -9,15 +9,24 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
  try{
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   let signedIn=false,installed=false,invalid=true,rootReads=0,reconnects=0,uploads=0,mutations=[];
-  let servedVersion='0.1.64';
+  let servedVersion='0.1.65';
+  let versionReads=0,latest={version:'0.1.100'};
+  await page.route('https://traumlewis.github.io/Lighthouse-Bridge/manifest.json',route=>{
+   versionReads++;
+   const request=route.request();
+   assert.equal(request.method(),'GET');
+   assert.equal(request.headers().cookie,undefined);
+   assert.equal(request.headers().referer,undefined);
+   return latest?route.fulfill({headers:{'access-control-allow-origin':'*'},json:latest}):route.abort();
+  });
   const stations=['on','unknown','sleep','standby'].map((observed,i)=>({id:i+1,name:'Station '+(i+1),mac:'02:00:00:00:00:0'+(i+1),configured:true,
    observed,observed_raw:[11,-1,0,2][i],reachable:i!==1,observed_ms:89000,command_status:'none',requested:null,pending:false,busy:false}));
-  const status={version:'0.1.64',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,alexa_started:true,
+  const status={version:'0.1.65',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,alexa_started:true,
    ip:'192.0.2.1',hostname:'lighthouse-bridge-a1b2c3',uptime_ms:90000,stations,discovered:[]};
   const account={setup_ssid:'Lighthouse-Bridge-Setup-A1B2C3',password_required:false,api_key:'1234567890abcdef12345678',hostname:'lighthouse-bridge-a1b2c3',alexa_protocol:'matter',matter_ready:true};
   await page.route('http://bridge.test/**',async route=>{
    const r=route.request(),uri=new URL(r.url()).pathname;
-   if(uri==='/'){rootReads++;return route.fulfill({contentType:'text/html',body:html.replaceAll('0.1.64',servedVersion)});}
+   if(uri==='/'){rootReads++;return route.fulfill({contentType:'text/html',body:html.replaceAll('0.1.65',servedVersion)});}
    if(r.method()==='POST')mutations.push(uri);
    if(uri==='/api/login'&&r.method()==='GET')return route.fulfill({json:{username_enabled:false,version:servedVersion}});
     if(uri==='/api/login'){signedIn=true;return route.fulfill({json:{password_required:false}});}
@@ -152,7 +161,30 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   await page.waitForFunction(()=>matterInfo===null);
   await page.setViewportSize({width:390,height:1100});
   await page.screenshot({path:path.join(root,'.pio/rs-0111-mobile.png'),fullPage:true});
-  await page.locator('#ota-settings').evaluate(n=>n.open=true);
+  assert.equal(versionReads,0);
+  const ota=page.locator('#ota-settings');
+  const summary=ota.locator('summary');
+  await summary.click();
+  await page.waitForFunction(()=>document.querySelector('#ota-version-state').textContent==='Update verfügbar.');
+  assert.equal(await page.locator('#ota-latest').textContent(),'0.1.100');
+  assert.equal(versionReads,1);
+  for(const [reply,message] of [
+   [{version:'0.1.65'},'Auf dem neuesten Stand.'],
+   [{version:'0.1.64'},'Die installierte Version ist neuer.'],
+   [{version:'invalid'},'Versionsprüfung nicht verfügbar.'],
+   [null,'Versionsprüfung nicht verfügbar.'],
+  ]){
+   await summary.click();
+   const previousReads=versionReads;
+   await page.waitForTimeout(100);
+   assert.equal(versionReads,previousReads);
+   latest=reply;
+   const request=page.waitForRequest('https://traumlewis.github.io/Lighthouse-Bridge/manifest.json');
+   await summary.click();
+   await request;
+   await page.waitForFunction(target=>document.querySelector('#ota-version-state').textContent===target,message);
+   assert.equal(versionReads,previousReads+1);
+  }
   assert.equal(await page.locator('#ota-settings a[data-t=otaDownload]').getAttribute('href'),'https://traumlewis.github.io/Lighthouse-Bridge/');
   assert.equal(await page.locator('#ota-file-empty').textContent(),'Keine Datei ausgewählt');
   const chooser=page.waitForEvent('filechooser');

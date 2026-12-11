@@ -312,6 +312,8 @@ fn actual_rs_model_preserves_sparse_ids_and_never_writes_on_startup() {
     assert_eq!(*PATHS.lock().unwrap(), [[1,7,29,0],[3,0,48,6]]);
     assert!(!TRACE.lock().unwrap().iter().any(|text| text.contains("feed123456789abc") || text.contains("183693")));
     case_read_test::check();
+    #[cfg(feature = "c6-mdns-recovery")]
+    mdns_recovery_checks();
 }
 #[test]
 fn invalid_registry_or_commissioning_input_is_rejected() {
@@ -392,6 +394,16 @@ unsafe extern "C" fn lh_rs_net(out: *mut HostNet) -> bool {
         index: 1,
         connected: true,
     };
+    true
+}
+#[cfg(feature = "c6-mdns-recovery")]
+#[no_mangle]
+unsafe extern "C" fn lh_rs_recovery_net(out: *mut HostNet, local: bool) -> bool {
+    lh_rs_net(out);
+    if local {
+        (*out).ip4 = [192, 168, 4, 1];
+        (*out).index = 2;
+    }
     true
 }
 #[no_mangle]
@@ -543,6 +555,37 @@ fn mdns_receive_checks() {
     let output = UDP_OUTPUT.lock().unwrap();
     assert!(output[before..].iter().any(|(_,p)| p.len()>12 && p[2]&0x80!=0 && p.windows(8).any(|s| s==b"_matterc") && p.windows(4).any(|s| s==b"CM=1")),
             "PTR query did not receive a Basic Commissioning DNS response");
+}
+
+#[cfg(feature = "c6-mdns-recovery")]
+fn mdns_recovery_checks() {
+    let before = SOCKET_CLOSES.load(Ordering::SeqCst);
+    unsafe { lh_rs_stop() };
+    assert!(SOCKET_CLOSES.load(Ordering::SeqCst) >= before + 2);
+    assert_eq!(unsafe { lh_rs_pump() }, -1);
+    let queries: [(&[u8], &[u8]); 2] = [
+        (b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x0flighthouse-test\x05local\x00\x00\x01\x00\x01", b"lighthouse-test"),
+        (b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x05_http\x04_tcp\x05local\x00\x00\x0c\x00\x01", b"_http"),
+    ];
+    for (local, ip) in [(true, [192, 168, 4, 1]), (false, [192, 0, 2, 1])] {
+        let mut responder = core::pin::pin!(platform::run_recovery_mdns(local));
+        let mut tick = |milliseconds: u64| {
+            CLOCK_US.fetch_add(milliseconds * 1000, Ordering::SeqCst);
+            assert!(responder.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        };
+        for _ in 0..30 { tick(100); } // Drain both unsolicited announcements.
+        for (query, label) in queries {
+            let before = UDP_OUTPUT.lock().unwrap().len();
+            MDNS_INBOX.lock().unwrap().push_back(query.to_vec());
+            for _ in 0..8 { tick(100); }
+            let output = UDP_OUTPUT.lock().unwrap();
+            assert!(output[before..].iter().any(|(_, packet)| {
+                packet.windows(label.len()).any(|part| part == label)
+                    && packet.windows(ip.len()).any(|part| part == ip)
+                    && !packet.windows(8).any(|part| part == b"_matterc")
+            }), "HTTP recovery must answer DNS on the active interface");
+        }
+    }
 }
 
 // The production runtime owns singleton globals. A separate test process lets

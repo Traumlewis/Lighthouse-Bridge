@@ -1,10 +1,12 @@
 // Real pinned vendor CSS plus firmware customization; form content is simulated.
 const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
+const {createServer}=require('node:http');
 function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(m=>JSON.parse(m[0])).join('');}
 (async()=>{
  const vendor=fs.readFileSync(require('node:path').join(require('node:os').homedir(),'Arduino/libraries/WiFiManager/wm_strings_en.h'),'utf8');
  const style=literals(vendor.split('const char HTTP_STYLE[]')[1].split('"</style>";')[0])+ '</style>';
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+ const http=createServer();
  try {
   const rsSource=fs.readFileSync('include/rs_wifi_portal.h','utf8');
   const logo=fs.readFileSync('site/lhb-logo.svg','utf8').trim();
@@ -16,9 +18,31 @@ function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(
   const context=await browser.newContext();const portal=await context.newPage(),errors=[],requests=[];
   portal.on('pageerror',e=>errors.push(e.message));
   await portal.addInitScript(()=>{const original=setTimeout;window.setTimeout=(fn,ms,...args)=>ms===5000?0:original(fn,ms,...args);});
-  await portal.route('http://portal.test/**',route=>{const r=route.request(),p=new URL(r.url()).pathname;requests.push({method:r.method(),p});return route.fulfill({contentType:'text/html',body:p==='/local'?confirm:p==='/saved'?saved:p==='/wifi'?'<!doctype html><html><head>'+style+rsHead+'</head><body><div class="wrap"><h1>Home Wi-Fi</h1><form><label>Wi-Fi name<input value="Example network"></label><label>Password<input type="password"></label><button>Save</button></form></div></body></html>':p==='/info'||p==='/exit'?'<p>Navigation target</p>':rsRoot});});
+  const generated=fs.readFileSync('.pio/rs-matter-sketch/RsMatter/wifi_portal_gzip.h','utf8');
+  const assets={
+   '/wifi-portal.css': ['text/css; charset=utf-8','WIFI_PORTAL_CSS_GZIP'],
+   '/wifi-portal.js': ['text/javascript; charset=utf-8','WIFI_PORTAL_JS_GZIP'],
+  };
+  for(const [path,[type,symbol]] of Object.entries(assets)){
+   assets[path]=[type,Buffer.from(generated.split(symbol+'[] PROGMEM = {')[1].split('}')[0].split(',').map(Number))];
+  }
+  http.on('request',(request,response)=>{
+   const p=new URL(request.url,'http://127.0.0.1').pathname;
+   requests.push({method:request.method,p});
+   if(assets[p]){
+    const [type,body]=assets[p];
+    response.writeHead(200,{'Content-Type':type,'Content-Encoding':'gzip','Content-Length':body.length,'X-Content-Type-Options':'nosniff'});
+    response.end(body);
+    return;
+   }
+   response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+   response.end(p==='/local'?confirm:p==='/saved'?saved:p==='/wifi'?'<!doctype html><html><head>'+style+rsHead+'</head><body><div class="wrap"><h1>Home Wi-Fi</h1><form><label>Wi-Fi name<input value="Example network"></label><label>Password<input type="password"></label><button>Save</button></form></div></body></html>':p==='/info'||p==='/exit'?'<p>Navigation target</p>':rsRoot);
+  });
+  await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
+  const setupURL='http://127.0.0.1:'+http.address().port;
+
   for(const lang of ['en','de'])for(const width of [1280,390,320]){
-   await portal.setViewportSize({width,height:1000});await portal.goto('http://portal.test/');await portal.locator('#portal-language').selectOption(lang);
+   await portal.setViewportSize({width,height:1000});await portal.goto(setupURL+'/');await portal.locator('#portal-language').selectOption(lang);
    assert.equal(await portal.locator('html').getAttribute('lang'),lang);assert.equal(await portal.locator('#setup-ssid').textContent(),'Lighthouse-Setup-EXAMPLE');
    assert.equal(await portal.locator('.portal-mark svg').getAttribute('viewBox'),'0 0 47 47');
    assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -29,10 +53,11 @@ function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(
    const labels=await portal.locator('.mode-description').allTextContents();assert.ok(labels.every(s=>s.length>15));assert.equal((await portal.locator('body').textContent()).includes('Not connected'),false);
    if(width===390||width===1280)await portal.screenshot({path:'.pio/rs-0117-portal-'+lang+'-'+(width===390?'mobile':'desktop')+'.png',fullPage:true});
    await portal.locator('form[action="/local"] button').click();assert.equal(new URL(portal.url()).pathname,'/local');assert.equal(await portal.locator('html').getAttribute('lang'),lang,'confirmation preserves selected language');assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   await portal.goto('http://portal.test/saved');assert.equal(await portal.locator('html').getAttribute('lang'),lang);assert.equal(await portal.locator('#saved-open').getAttribute('href'),'http://192.168.4.1/');assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await portal.goto(setupURL+'/saved');assert.equal(await portal.locator('html').getAttribute('lang'),lang);assert.equal(await portal.locator('#saved-open').getAttribute('href'),'http://192.168.4.1/');assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   }
-  for(const route of ['/wifi','/info','/exit']){await portal.goto('http://portal.test/');await portal.locator('form[action="'+route+'"] button').click();assert.equal(new URL(portal.url()).pathname,route);}
+  for(const route of ['/wifi','/info','/exit']){await portal.goto(setupURL+'/');await portal.locator('form[action="'+route+'"] button').click();assert.equal(new URL(portal.url()).pathname,route);}
+  for(const path of Object.keys(assets))assert.ok(requests.some(r=>r.p===path));
   assert.equal(requests.some(r=>r.method!=='GET'),false,'presentation and navigation do not change mode');assert.deepEqual(errors,[]);await context.close();
   console.log('Wi-Fi portal passed: EN/DE layouts at 1280/390/320, separated actions, language continuity, local navigation and synthetic previews.');
- }finally{await browser.close();}
+ }finally{await browser.close();http.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -21,6 +21,11 @@ use rs_matter::{
     error::{Error, ErrorCode},
     persist::KvBlobStore,
 };
+#[cfg(feature = "c6-mdns-recovery")]
+#[path = "recovery_mdns.rs"]
+mod recovery_mdns;
+#[cfg(all(test, feature = "c6-mdns-recovery"))]
+pub(crate) use recovery_mdns::run as run_recovery_mdns;
 extern "C" {
     fn lh_rs_alloc(size: usize, align: usize) -> *mut u8;
     fn free(p: *mut u8);
@@ -41,6 +46,7 @@ extern "C" {
 }
 #[repr(C)]
 #[derive(Default)]
+#[cfg_attr(feature = "c6-mdns-recovery", derive(PartialEq, Eq))]
 struct NetInfo {
     mac: [u8; 8],
     ip4: [u8; 4],

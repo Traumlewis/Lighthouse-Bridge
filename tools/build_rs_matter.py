@@ -10,7 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import zipfile
 from ota_package import package
-from firmware_assets import APP_LIMIT, LOGO_SOURCE, ROOT, render_dashboard, validate_segments
+from firmware_assets import APP_LIMIT, LOGO_SOURCE, PORTAL_ASSETS, ROOT, render_dashboard, render_portal_assets, validate_segments
 from rs_boards import BOARDS
 from prepare_c6_sdk import DEFAULT_WORK as C6_SDK_WORK, IDF_REV as C6_IDF_REV
 from rs_matter_link import (
@@ -18,7 +18,7 @@ from rs_matter_link import (
     validate_wifi_wrapper, validate_riscv_register_helpers,
 )
 
-VERSION = '0.1.64'
+VERSION = '0.1.65'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -33,6 +33,7 @@ BUILD_SOURCES = (
     'tools/rs_matter_link.py', 'tools/rs_boards.py', 'tools/requirements-matter-build.txt',
     'tools/prepare_c6_sdk.py',
     LOGO_SOURCE,
+    *(path for _, path in PORTAL_ASSETS),
 )
 
 
@@ -110,7 +111,8 @@ def main():
     sketch.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / 'firmware/RsMatter.ino', sketch)
     shutil.copy2(ROOT / 'partitions.csv', sketch)
-    (sketch / 'web_ui_gzip.h').write_text(render_dashboard(VERSION, board['label'], sketch / 'matter-ui.html'))
+    (sketch / 'web_ui_gzip.h').write_text(render_dashboard(VERSION, board['label'], args.board, sketch / 'matter-ui.html'))
+    (sketch / 'wifi_portal_gzip.h').write_text(render_portal_assets())
     shutil.copy2(ROOT/'firmware/rs_platform.cpp',sketch/'rs_platform.cpp')
     crate=ROOT/'firmware/rust'
     rustlib=crate/'target'/board['target']/'release/liblighthouse_rs_matter.a'
@@ -140,6 +142,8 @@ def main():
         rust_env[f'CARGO_TARGET_{rust_target_env}_RUSTFLAGS'] = rust_flags
         # Classic ESP32 needs flash headroom for both Lighthouse protocols.
         cargo_features = ['--features', 'matter-warn-log'] if board['chip'] == 0 else []
+        if c6:
+            cargo_features = ['--features', 'c6-mdns-recovery']
         subprocess.run(['cargo','+esp','build','--locked','-Z','build-std=core,alloc','--target',board['target'],'--release','--manifest-path',str(crate/'Cargo.toml'),*cargo_features],check=True,env=rust_env)
         # The CLI selects the installed core; refuse silent upgrades/downgrades.
         platforms = json.loads(subprocess.check_output([args.arduino_cli, 'core', 'list', '--format', 'json']))['platforms']
@@ -177,15 +181,20 @@ def main():
                          if line.startswith('compiler.path='))
     nm = Path(compiler_path) / ('riscv32-esp-elf-nm' if riscv else 'xtensa-esp-elf-nm')
     nm_output = subprocess.check_output(
-        [str(nm), '--defined-only', str(args.build_dir / 'RsMatter.ino.elf')], text=True)
+        [str(nm), '--defined-only', '--demangle=rust', str(args.build_dir / 'RsMatter.ino.elf')], text=True)
     if riscv and 'OUTLINED_FUNCTION_' in nm_output:
         raise ValueError('RISC-V firmware contains machine-outlined code')
+    if 'qrcodegen_no_heap::' in nm_output:
+        raise ValueError('Firmware contains the Matter console QR renderer')
     cache_symbols = validate_cache_safe_symbols(nm_output, board['family'])
     diagnostic_symbols = validate_diagnostics_symbols(nm_output, board['family'])
     wifi_wrapper = validate_wifi_wrapper(nm_output)
     validate_wifi_manager_portal(nm_output, board['family'])
     if c6:
         validate_riscv_register_helpers(nm_output)
+        symbols = {line.rsplit(maxsplit=1)[-1] for line in nm_output.splitlines() if line.strip()}
+        if 'lh_rs_mdns_recovery' not in symbols or {'mdns_init', 'mdns_service_add', 'MDNS'} & symbols:
+            raise ValueError('C6 must link Rust HTTP mDNS recovery without Espressif mDNS')
     print('Verified cache-off libc definitions: ' + json.dumps(cache_symbols, sort_keys=True))
     if fingerprint!=hashlib.sha256((source_fingerprint()+args.board+sdk_identity).encode()).hexdigest(): raise ValueError('Source changed during compilation; rebuild required')
     if not args.skip_compile: stamp.write_text(fingerprint+'\n')
