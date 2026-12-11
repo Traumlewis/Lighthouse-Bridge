@@ -43,6 +43,8 @@ change. Keep current facts. User instructions win.
   4 MiB of flash, DIO at 40 MHz, native USB CDC and bootloader offset 0.
   Use the Seeed Arduino variant to initialize its antenna switch.
   Build the SDK with `tools/prepare_c6_sdk.py` before compiling C6 firmware.
+  Keep the ESP-IDF origin configured so Git can resolve relative submodule
+  URLs when Actions checks out the pinned revision from scratch.
   The isolated overlay and staged NimBLE adjustment are part of the CI
   and source package build recipe. The profiles use image chip ID 13 and
   the unchanged OTA/NVS layout.

@@ -12,6 +12,7 @@ import urllib.request
 import venv
 
 IDF_REV = "b774170ff46c393eeb5e495ea37936038d3f4f4f"
+IDF_REMOTE = "https://github.com/espressif/esp-idf.git"
 CONSTRAINTS_URL = "https://dl.espressif.com/dl/esp-idf/espidf.constraints.v5.5.txt"
 CONSTRAINTS_SHA = "37f5a6814195f23c3b0d802921857a2e30d9981783b7ce5b906b0a9ba5d5a253"
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,8 +111,15 @@ def main():
     idf = args.idf_path.resolve() if args.idf_path else work / "esp-idf"
     if not idf.exists():
         subprocess.run(["git", "init", "-q", str(idf)], check=True)
-        subprocess.run(["git", "-C", str(idf), "fetch", "--depth=1", "https://github.com/espressif/esp-idf.git", IDF_REV], check=True)
-        subprocess.run(["git", "-C", str(idf), "checkout", "--detach", "FETCH_HEAD"], check=True)
+    if not args.idf_path:
+        remotes = subprocess.check_output(["git", "-C", str(idf), "remote"], text=True).splitlines()
+        if "origin" not in remotes:
+            subprocess.run(["git", "-C", str(idf), "remote", "add", "origin", IDF_REMOTE], check=True)
+        head = subprocess.run(["git", "-C", str(idf), "rev-parse", "--verify", "HEAD"], capture_output=True)
+        if head.returncode:
+            subprocess.run(["git", "-C", str(idf), "fetch", "--depth=1", "origin", IDF_REV], check=True)
+            subprocess.run(["git", "-C", str(idf), "checkout", "--detach", "FETCH_HEAD"], check=True)
+        subprocess.run(["git", "-C", str(idf), "submodule", "sync", "--recursive"], check=True)
     if subprocess.check_output(["git", "-C", str(idf), "rev-parse", "HEAD"], text=True).strip() != IDF_REV:
         raise ValueError("C6 SDK requires the pinned ESP-IDF revision")
     subprocess.run(["git", "-C", str(idf), "submodule", "update", "--init", "--recursive", "--depth", "1", "--jobs", "4"], check=True)
