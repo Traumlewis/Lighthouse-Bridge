@@ -225,6 +225,13 @@ change. Keep current facts. User instructions win.
   app-slot space ranges from 21,504 bytes on three C3 profiles to
   112,224 bytes on XIAO ESP32-S3. Compiler-reported static RAM ranges
   from 53,496 to 66,748 bytes.
+  Actions run 48843350108 published 0.1.67 from 12a0a4f. All 14
+  live manifests, chip headers, USB segments, partitions, OTA payloads,
+  checksums and source ZIPs passed. Live Chromium verified the C6
+  hero label, board selection and consent in EN/DE at 320, 390 and
+  1040 px. The published packages leave 21,568–112,272 bytes per slot.
+  The published C6 SuperMini app uses 1,919,488 bytes and was rebuilt
+  in CI. The earlier local app was the image installed on hardware.
   The local browser checks covered a newer release, an equal and older
   release, invalid data, an unavailable network, and no request while
   collapsed. Manifest rendering was checked for all 14 profiles.
