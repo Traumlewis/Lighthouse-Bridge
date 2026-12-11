@@ -60,8 +60,9 @@ const source=fs.readFileSync('.pio/rs-matter-sketch/RsMatter/web_ui_gzip.h','utf
      });
    });
  });
- assert.equal(settingsActions.flat().length,14);
+ assert.equal(settingsActions.flat().length,16);
  assert.ok(settingsActions.every(row=>row[0].left===0 && row.every(button=>button.height>=48)));
+ assert.deepEqual(settingsActions.find(row=>row[0].key==='backupExport').map(button=>button.key),['backupExport','backupImport']);
  const [add,save] = settingsActions.find(row=>row[0].key==='addStation');
  assert.equal(add.top===save.top,width>360);
  if(width<=600) assert.ok(Math.abs(add.width-save.width)<1);
