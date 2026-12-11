@@ -129,7 +129,13 @@ change. Keep current facts. User instructions win.
   local browser suite passed.
   Chromium verified all 14 selections and consent gates in EN/DE and
   rejected wrong offsets, chip families and a different C6 board's
-  manifest. These builds are prepared locally for GitHub Pages.
+  manifest. Actions run 48729026885 published 0.1.64 from afe6b37.
+  All 14 live manifests, chip headers, USB segments, partition tables,
+  OTA payloads, checksums and source ZIPs passed. Live Chromium verified
+  all 14 board selections and consent gates in EN/DE at 390 px, with
+  layout checks at 320, 390 and 1040 px. The published DevKitC-1 and
+  Waveshare DEV-KIT apps use 1,958,912 bytes. The XIAO uses 1,949,296
+  bytes, and the Zero and SuperMini each use 1,958,896 bytes.
 - The owner’s classic ESP32 runs 0.1.29 with four reachable stations and
   persistent Alexa Matter pairing. Owner-approved OTA from the observed
   0.1.28-rs-matter baseline succeeded with one upload. A live browser check
