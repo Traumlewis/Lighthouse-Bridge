@@ -218,8 +218,14 @@ change. Keep current facts. User instructions win.
   Matter fabric persisted. Live Chromium observed zero public manifest
   requests before opening the panel and one board-specific request
   on open. The installed and published versions both displayed 0.1.64.
-  Release these changes as 0.1.65 so the version checker distinguishes
-  the new WebFlasher packages from 0.1.64.
+  Actions run 48806807035 published 0.1.65 from 79d47cd so the version
+  checker distinguishes the new WebFlasher packages from 0.1.64.
+  All 14 local builds, Pages assembly, the Python and Rust tests and
+  the browser suite passed. All live manifests, chip headers, USB
+  segments, partitions, OTA payloads, checksums and source ZIPs passed.
+  Live Chromium verified all board selections and consent in EN/DE,
+  with responsive checks at 320, 390 and 1040 px. The published C6
+  SuperMini app uses 1,911,152 bytes with 54,928 bytes free per slot.
   Keep Identify and Remove side by side in each station header. If the
   title and actions need more space, wrap the action pair together.
   The owner-approved WLAN OTA installed a local 0.1.47 layout test build
