@@ -15,6 +15,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  await page.goto('https://flasher.test/Lighthouse-Bridge/?lang='+lang);
  await page.waitForFunction(()=>!document.querySelector('#matter-download').hidden);
  const version=page.locator('#firmware-version');
+ assert.equal(await page.locator('.hero .eyebrow').textContent(),'Matter · ESP32 / C3 / S3 / C6');
  const trademark=page.locator('footer .trademark-notice');
  assert.match(await trademark.textContent(),lang==='en'?/trademarks of Valve Corporation/:/Marken der Valve Corporation/);
  for(const width of [1040,390,320]){

@@ -6,7 +6,9 @@ for(const lang of ['en','de'])for(const width of [1280,390,320]){
  const page=await browser.newPage({viewport:{width,height:1100}}),calls=[],errors=[];
  let signed=false,room='',rejectRoom=false,rejectMaintenance=false,restarting=false,restartProbes=0;
  const account={password_required:false,alexa_protocol:'matter',network_mode:'home',matter_ready:true,api_key:'111111111111111111111111',setup_ssid:'Example-Bridge',hostname:'example'};
- const status={version:'0.1.65',network_mode:'home',wifi_connected:true,alexa_protocol:'matter',matter_ready:true,matter_paired:true,stations:[],discovered:[]};
+ const status={version:'0.1.67',network_mode:'home',wifi_connected:true,alexa_protocol:'matter',matter_ready:true,matter_paired:true,stations:[],discovered:[]};
+ const snapshot={version:1,room_name:'Backup <VR>',device_name:'demo-bridge',buttons:[{pin:44,action:'all_on'},{pin:-1,action:'disabled'}],
+  stations:[{id:1,name:'Backup Station',mac:'02:00:00:00:00:01',off_state:'sleep',alexa_compat:false}]};
  page.on('pageerror',e=>errors.push(e.message));await page.route('http://bridge.test/**',route=>{
   const r=route.request(),p=new URL(r.url()).pathname;calls.push({p,method:r.method(),body:r.postDataJSON()});
   if(p==='/')return route.fulfill({contentType:'text/html',body:html});
@@ -22,6 +24,12 @@ for(const lang of ['en','de'])for(const width of [1280,390,320]){
   if(p==='/api/status')return route.fulfill({json:status});
   if(p==='/api/refresh')return route.fulfill({status:202,json:{accepted:true}});
   if(p==='/api/room'){if(rejectRoom)return route.fulfill({status:500,json:{error:'SAVE_FAILED'}});room=r.postDataJSON().name;return route.fulfill({json:{saved:true,name:room}});}
+  if(p==='/api/configuration-backup'){
+   if(r.method()==='GET')return route.fulfill({json:snapshot});
+   const data=r.postDataJSON();
+   if(data.buttons)return route.fulfill({status:400,json:{error:'BUTTON_CONFIG_INVALID'}});
+   return route.fulfill({json:data.confirm?{restarting:true}:{valid:true}});
+  }
   if(p==='/api/maintenance'&&r.postDataJSON().action==='factory_preview')return route.fulfill({json:{reset_key:'222222222222222222222222'}});
   if(p==='/api/maintenance'){
    if(rejectMaintenance)return route.fulfill({status:409,json:{error:'BLE_BUSY'}});
@@ -48,6 +56,24 @@ for(const lang of ['en','de'])for(const width of [1280,390,320]){
  await page.locator('#danger-settings summary').click();
  const danger=page.locator('#danger-settings');
  for(const value of [account.setup_ssid,account.api_key])assert.equal((await danger.textContent()).includes(value),false);
+ const exported=page.waitForEvent('download');
+ await page.locator('#backup-export').click();
+ const download=await exported;
+ assert.equal(download.suggestedFilename(),'lighthouse-bridge-configuration.json');
+ assert.deepEqual(JSON.parse(fs.readFileSync(await download.path(),'utf8')),snapshot);
+ const chooser=page.waitForEvent('filechooser');
+ await page.locator('#backup-choose').click();
+ await (await chooser).setFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(snapshot))});
+ await page.locator('#backup-preview').waitFor();
+ await page.waitForFunction(()=>!backupBusy&&document.getElementById('backup-status').textContent.length>0);
+ assert.equal(await page.locator('#backup-apply').isDisabled(),true);
+ assert.match(await page.locator('#backup-details').textContent(),/Backup <VR>.*Backup Station/);
+ await page.locator('#backup-gpio').uncheck();
+ await page.waitForFunction(()=>!document.getElementById('backup-apply').disabled);
+ assert.deepEqual(calls.filter(x=>x.p==='/api/configuration-backup').at(-1).body,{...snapshot,buttons:null,confirm:false});
+ await page.locator('#backup-cancel').click();
+ assert.equal(await page.locator('#backup-preview').isHidden(),true);
+ assert.equal(calls.some(x=>x.p==='/api/configuration-backup'&&x.body?.confirm),false);
  await page.locator('#network-settings summary').click();
  assert.equal(await page.locator('#setup-ssid').textContent(),account.setup_ssid);
  assert.equal(await page.locator('#api-key').textContent(),account.api_key);

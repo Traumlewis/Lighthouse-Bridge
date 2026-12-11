@@ -18,7 +18,7 @@ from rs_matter_link import (
     validate_wifi_wrapper, validate_riscv_register_helpers,
 )
 
-VERSION = '0.1.65'
+VERSION = '0.1.67'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),

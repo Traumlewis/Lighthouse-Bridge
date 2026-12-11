@@ -29,7 +29,9 @@ void matterSaveConfiguration() {
     busy = occupied(false) || matterInitializing || restartPending;
     if (!busy && matterPrepareConfiguration(next,error)) {
       String saved;
-      if (!makeConfigString(saved,[&](auto& writer) { return streamConfiguration(writer,next,counter); }))
+      if (bundledSettings)
+        persisted = saveBridgeSettings(next,counter,roomName.c_str(),customDeviceName.c_str(),gpioButtons);
+      else if (!makeConfigString(saved,[&](auto& writer) { return streamConfiguration(writer,next,counter); }))
         error = "OUT_OF_MEMORY";
       else persisted = writeConfigNvsString("lhbridge", "stations", saved);
       if (persisted) {

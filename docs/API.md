@@ -518,3 +518,16 @@ personal-session `GET /api/matter` until `commissioning_pending` is false and
 for an unknown enhanced window. The temporary PIN is never persisted. Existing
 bootstrap credentials, fabrics and endpoints stay intact. Nonempty/non-object
 JSON is rejected; API keys/bootstrap sessions do not authorize this route.
+
+## Configuration backups
+
+With a personal web session, `GET /api/configuration-backup` returns the
+version 1 snapshot (`version`, `room_name`, `device_name`, `buttons` and
+`stations`). It omits network and login credentials, keys and Matter fabric
+data. Station Bluetooth addresses and V1 Pair IDs are included.
+
+Send the snapshot to `POST /api/configuration-backup` with `confirm: false`
+to validate it without saving, or `confirm: true` to replace the settings
+and restart. Use `buttons: null` to keep the target's GPIO assignments.
+The bridge validates all imported pins and resolves station identities
+against its own saved configuration.

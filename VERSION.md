@@ -1,5 +1,16 @@
 # Version history
 
+## Configuration backups — LH-Bridge 0.1.67
+
+- Export or restore station assignments, device and room names, and GPIO
+  button bindings in Dangerzone. Credentials and Matter pairings stay on
+  their original device.
+
+## Direct Wi-Fi updates — LH-Bridge 0.1.66
+
+- Download and install an available board-specific update from the dashboard.
+  The manual update package picker remains available.
+
 ## V1 Matter, update checks, and flash savings — LH-Bridge 0.1.65
 
 - Expose V1 stations as Matter lights using the last recognized Bluetooth

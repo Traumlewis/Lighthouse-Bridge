@@ -51,9 +51,14 @@ def manifest_filename(board_id):
 def dashboard_html(version, board_label, board_id=None):
     logo = (ROOT / LOGO_SOURCE).read_text().strip()
     html = (ROOT / 'src/dashboard.html').read_text()
+    package_dir = 'firmware/rs-matter/' if board_id else ''
+    if board_id and board_id != 'esp32':
+        package_dir += f'{board_id}/'
     return (html.replace('@FIRMWARE_VERSION@', version)
                 .replace('@BOARD_LABEL@', escape(board_label))
                 .replace('@UPDATE_MANIFEST@', manifest_filename(board_id) if board_id else '')
+                .replace('@UPDATE_PACKAGE_DIR@', package_dir)
+                .replace('@BACKUP_HIDDEN@', '' if board_id else 'hidden')
                 .replace('@LHB_LOGO@', logo))
 
 

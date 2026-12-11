@@ -54,7 +54,10 @@ void configureRsMaintenanceRoutes() {
       fail(400,"ROOM_NAME_INVALID");return;
     }
     const String value=doc["name"].as<String>();
-    if(prefs.putString("room_name",value)!=value.length()){fail(500,"SAVE_FAILED");return;}
+    const bool saved = bundledSettings
+      ? saveBridgeSettings(configs,nextHueId,value.c_str(),customDeviceName.c_str(),gpioButtons)
+      : prefs.putString("room_name",value)==value.length();
+    if(!saved){fail(500,"SAVE_FAILED");return;}
     roomName=value;doc.clear();doc["saved"]=true;doc["name"]=roomName;sendJson(200,doc);
   });
   server.on("/api/maintenance",HTTP_POST,[]{

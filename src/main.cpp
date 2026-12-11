@@ -707,6 +707,8 @@ void bleWorker(void*) {
 #include "matter_config_io.h"
 #include "rs_matter_adapter.h"
 #include "matter_status.h"
+#include "device_maintenance.h"
+#include "rs_backup.h"
 #include "matter_config_route.h"
 
 void statusRoute() {
@@ -862,13 +864,16 @@ void configureRemoteRoutes();
 void configureMaintenanceRoutes() {
   server.on("/api/device", HTTP_POST, [] {
     if (!authenticated(true) || !sameOriginJson()) return;
-    if (otaPrepared || blePaused) { fail(409, "BLE_BUSY"); return; }
+    if (otaPrepared || blePaused || restartPending || portalRequested) { fail(409, "BLE_BUSY"); return; }
     if (localWifiMode) { Lock lock; if (occupied(false) || restartPending) { fail(409,"BLE_BUSY"); return; } }
     StaticJsonDocument<256> doc;
     if (!readBody(doc)) return;
     if (!doc["name"].is<const char*>() || !validDeviceName(doc["name"])) { fail(400, "DEVICE_NAME_INVALID"); return; }
     const String name = doc["name"].as<String>();
-    if (prefs.putString("dev_name", name) != name.length()) { fail(500, "SAVE_FAILED"); return; }
+    const bool saved = bundledSettings
+      ? saveBridgeSettings(configs,nextHueId,roomName.c_str(),name.c_str(),gpioButtons)
+      : prefs.putString("dev_name",name)==name.length();
+    if (!saved) { fail(500, "SAVE_FAILED"); return; }
     customDeviceName = hostname = apName = name;
     WiFi.setHostname(hostname.c_str()); wifiManager.setHostname(hostname);
     matterSetHostname(hostname);
@@ -945,6 +950,7 @@ void configureRoutes() {
   server.collectHeaders(headers, sizeof(headers) / sizeof(*headers));
   configureMaintenanceRoutes();
   configureRsMaintenanceRoutes();
+  configureBackupRoutes();
   configureRemoteRoutes();
   server.on("/", HTTP_GET, [] {
     // This asset contains only the static UI. Session and device data use the API.
@@ -1072,10 +1078,7 @@ void configureRoutes() {
     auto pins=doc.createNestedArray("pins");
     for (int pin=0;pin<=48;++pin) if (buttonPinAllowed(pin)) pins.add(pin);
     auto buttons=doc.createNestedArray("buttons");
-    for (const auto& binding:gpioButtons) {
-      auto item=buttons.createNestedObject();item["pin"]=binding.pin;
-      item["action"]=binding.action==ButtonAction::AllOn?"all_on":binding.action==ButtonAction::AllOff?"all_off":"disabled";
-    }
+    writeButtonBindings(buttons,gpioButtons);
     sendJson(200,doc);
   });
   server.on("/api/buttons", HTTP_POST, [] {
@@ -1087,13 +1090,14 @@ void configureRoutes() {
     if (otaPrepared || restartPending || portalRequested) { fail(409,"BLE_BUSY");return; }
     // Persist only canonical fields so accepted extra JSON cannot outgrow the
     // bounded boot parser or alter the saved format.
-    doc.clear();auto records=doc.to<JsonArray>();
-    for (const auto& binding:proposed) {
-      auto item=records.createNestedObject();item["pin"]=binding.pin;
-      item["action"]=binding.action==ButtonAction::AllOn?"all_on":binding.action==ButtonAction::AllOff?"all_off":"disabled";
+    bool saved;
+    if (bundledSettings) saved=saveBridgeSettings(configs,nextHueId,roomName.c_str(),customDeviceName.c_str(),proposed);
+    else {
+      doc.clear();writeButtonBindings(doc.to<JsonArray>(),proposed);
+      String record;
+      saved=makeJsonRecord(record,doc) && prefs.putString("gpio_buttons",record)==record.length();
     }
-    String record;
-    if (!makeJsonRecord(record,doc) || prefs.putString("gpio_buttons",record)!=record.length()) { fail(500,"SAVE_FAILED");return; }
+    if (!saved) { fail(500,"SAVE_FAILED");return; }
     for (auto& old:gpioButtons) if(old.pin>=0) pinMode(old.pin,INPUT);
     for(unsigned i=0;i<2;++i) gpioButtons[i]=proposed[i];
     applyButtonPins();doc.clear();doc["saved"]=true;sendJson(200,doc);
@@ -1201,7 +1205,7 @@ void configureRoutes() {
   });
   server.onNotFound([] {
     const String uri = server.uri();
-    if(uri=="/api/room"||uri=="/api/maintenance"){
+    if(uri=="/api/room"||uri=="/api/maintenance"||uri=="/api/configuration-backup"){
       if(authenticated(true))fail(404,"NOT_FOUND");return;
     }
     if (uri == "/api/status" || uri == "/api/power" || uri == "/api/config" ||
@@ -1290,7 +1294,7 @@ bool loadStations() {
   String saved = prefs.getString("stations", "");
   bool validSavedConfig = !saved.length() && !prefs.isKey("stations");
   if (saved.length()) {
-    DynamicJsonDocument doc(kStationJsonCapacity);
+    DynamicJsonDocument doc(kStationJsonCapacity + (bundledSettings ? 384 : 0));
     std::unique_ptr<StationConfig[]> restored(new (std::nothrow) StationConfig[kStations]);
     if (!restored || !doc.capacity()) return false;
     std::string error;
@@ -1388,9 +1392,11 @@ void setup() {
   if (!lh_rs_init_diagnostics()) Serial.println("RS_DIAGNOSTICS_INIT_FAILED");
   pinMode(LH_BOOT_PIN, INPUT_PULLUP);
   prefs.begin("lhbridge", false);
-  roomName=prefs.getString("room_name","");
-  if(roomName.length()&&!validRoomName(roomName.c_str()))roomName="";
-  {
+  bundledSettings=loadBundledSettings();
+  if (!bundledSettings) {
+    roomName=prefs.getString("room_name","");
+    if(roomName.length()&&!validRoomName(roomName.c_str()))roomName="";
+    customDeviceName=prefs.getString("dev_name","");
     const String savedButtons=prefs.getString("gpio_buttons","");
     if (savedButtons.length()) {
       StaticJsonDocument<384> doc;ButtonBinding restored[2];
@@ -1398,8 +1404,8 @@ void setup() {
         for(unsigned i=0;i<2;++i) gpioButtons[i]=restored[i];
       else Serial.println("GPIO_BUTTON_CONFIG_INVALID: buttons disabled.");
     }
-    applyButtonPins();
   }
+  applyButtonPins();
   if (prefs.getBool("remote_mode", false)) runRemoteMode();
   delay(500);
   WiFi.setSleep(WIFI_PS_MIN_MODEM);
@@ -1450,7 +1456,6 @@ void setup() {
   apName = "Lighthouse-Bridge-Setup-" + suffix;
   hostname = "lighthouse-bridge-" + suffix;
   hostname.toLowerCase();
-  customDeviceName = prefs.getString("dev_name", "");
   if (validDeviceName(customDeviceName.c_str())) hostname = apName = customDeviceName;
   else customDeviceName = "";
   WiFi.setHostname(hostname.c_str());

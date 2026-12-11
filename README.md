@@ -46,6 +46,8 @@ uses the Rust rs-matter stack and presents stations as individual Matter lights.
 | Matter | Pair over home Wi-Fi. Each station appears as an individual light. |
 | Local and Remote modes | Connect directly over local Wi-Fi or use [GPIO buttons](docs/GPIO-BOARDS.md) for Bluetooth control from deep sleep. |
 | Dashboard and [local API](docs/API.md) | Manage stations and access, inspect Bluetooth diagnostics, restart, or confirm a factory reset. |
+| Configuration backups | Export or restore station assignments, names and GPIO bindings in Dangerzone. |
+| Wi-Fi updates | Check for a newer version and install it from the dashboard, or choose a board-specific update file. |
 
 For Wi-Fi updates, choose the `.lhota` that matches your board and upload it in
 the dashboard. The OTA container validates the board chip and file integrity.

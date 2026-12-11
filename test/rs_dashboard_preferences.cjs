@@ -9,8 +9,8 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
  try{
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   let signedIn=false,installed=false,invalid=true,rootReads=0,reconnects=0,uploads=0,mutations=[];
-  let servedVersion='0.1.65';
-  let versionReads=0,latest={version:'0.1.100'};
+  let servedVersion='0.1.67';
+  let versionReads=0,packageReads=0,packageAvailable=false,latest={version:'0.1.100'};
   await page.route('https://traumlewis.github.io/Lighthouse-Bridge/manifest.json',route=>{
    versionReads++;
    const request=route.request();
@@ -19,14 +19,21 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
    assert.equal(request.headers().referer,undefined);
    return latest?route.fulfill({headers:{'access-control-allow-origin':'*'},json:latest}):route.abort();
   });
+  await page.route('https://traumlewis.github.io/Lighthouse-Bridge/firmware/rs-matter/lighthouse-bridge-0.1.100.lhota',route=>{
+   packageReads++;
+   const request=route.request();
+   assert.equal(request.headers().cookie,undefined);
+   assert.equal(request.headers().referer,undefined);
+   return packageAvailable?route.fulfill({headers:{'access-control-allow-origin':'*'},body:file}):route.abort();
+  });
   const stations=['on','unknown','sleep','standby'].map((observed,i)=>({id:i+1,name:'Station '+(i+1),mac:'02:00:00:00:00:0'+(i+1),configured:true,
    observed,observed_raw:[11,-1,0,2][i],reachable:i!==1,observed_ms:89000,command_status:'none',requested:null,pending:false,busy:false}));
-  const status={version:'0.1.65',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,alexa_started:true,
+  const status={version:'0.1.67',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,alexa_started:true,
    ip:'192.0.2.1',hostname:'lighthouse-bridge-a1b2c3',uptime_ms:90000,stations,discovered:[]};
   const account={setup_ssid:'Lighthouse-Bridge-Setup-A1B2C3',password_required:false,api_key:'1234567890abcdef12345678',hostname:'lighthouse-bridge-a1b2c3',alexa_protocol:'matter',matter_ready:true};
   await page.route('http://bridge.test/**',async route=>{
    const r=route.request(),uri=new URL(r.url()).pathname;
-   if(uri==='/'){rootReads++;return route.fulfill({contentType:'text/html',body:html.replaceAll('0.1.65',servedVersion)});}
+   if(uri==='/'){rootReads++;return route.fulfill({contentType:'text/html',body:html.replaceAll('0.1.67',servedVersion)});}
    if(r.method()==='POST')mutations.push(uri);
    if(uri==='/api/login'&&r.method()==='GET')return route.fulfill({json:{username_enabled:false,version:servedVersion}});
     if(uri==='/api/login'){signedIn=true;return route.fulfill({json:{password_required:false}});}
@@ -168,9 +175,19 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   await page.waitForFunction(()=>document.querySelector('#ota-version-state').textContent==='Update verfügbar.');
   assert.equal(await page.locator('#ota-latest').textContent(),'0.1.100');
   assert.equal(versionReads,1);
+  const online=page.locator('#ota-online');
+  assert.equal(await online.isVisible(),true);
+  assert.equal(packageReads,0);
+  await online.click(); // Playwright dismisses the confirmation by default.
+  assert.equal(packageReads,0);
+  page.once('dialog',dialog=>dialog.accept());
+  await online.click();
+  await page.waitForFunction(()=>!otaBusy&&document.getElementById('ota-status').textContent.includes('konnte nicht geladen'));
+  assert.equal(packageReads,1);
+  assert.ok(!mutations.includes('/api/ota/prepare'));
   for(const [reply,message] of [
-   [{version:'0.1.65'},'Auf dem neuesten Stand.'],
-   [{version:'0.1.64'},'Die installierte Version ist neuer.'],
+   [{version:'0.1.67'},'Auf dem neuesten Stand.'],
+   [{version:'0.1.65'},'Die installierte Version ist neuer.'],
    [{version:'invalid'},'Versionsprüfung nicht verfügbar.'],
    [null,'Versionsprüfung nicht verfügbar.'],
   ]){
@@ -184,6 +201,7 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
    await request;
    await page.waitForFunction(target=>document.querySelector('#ota-version-state').textContent===target,message);
    assert.equal(versionReads,previousReads+1);
+   assert.equal(await online.isHidden(),true);
   }
   assert.equal(await page.locator('#ota-settings a[data-t=otaDownload]').getAttribute('href'),'https://traumlewis.github.io/Lighthouse-Bridge/');
   assert.equal(await page.locator('#ota-file-empty').textContent(),'Keine Datei ausgewählt');
@@ -205,8 +223,15 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   await page.waitForFunction(()=>!otaBusy&&document.getElementById('ota-status').textContent.includes('beschädigt'));
   await page.waitForTimeout(2200);assert.equal(rootReads,1,'a rejected image must not reload the page');assert.equal(uploads,1);
   invalid=false;
+  packageAvailable=true;
+  latest={version:'0.1.100'};
+  await summary.click();
+  await summary.click();
+  await online.waitFor();
   const stillOld=page.waitForResponse(r=>r.url().endsWith('/api/account')&&r.status()===200);
-  await page.locator('#ota-update').click();await stillOld;
+  page.once('dialog',dialog=>dialog.accept());
+  await online.click();await stillOld;
+  assert.equal(packageReads,2);
   assert.equal(rootReads,1,'the old authenticated server must not trigger a premature reload');
   await page.locator('#login-panel').waitFor({state:'visible',timeout:20000});
   assert.equal(rootReads,2,'successful update reloads exactly once when the rebooted login endpoint is reachable');

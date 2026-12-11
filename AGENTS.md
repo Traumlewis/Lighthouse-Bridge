@@ -207,7 +207,24 @@ change. Keep current facts. User instructions win.
   The signed-in Wi-Fi update panel fetches only the public manifest for
   the firmware's specific board when opened. Compare numeric versions,
   omit credentials and referrers, and cancel a check on close or sign-out.
-  The dashboard demo does not perform manifest requests.
+  For a newer release, offer an explicit download-and-install action with
+  restart confirmation. Fetch the official board-specific HTTPS package
+  into the browser with a size limit before preparing the existing OTA
+  upload. Keep the manual package picker. The dashboard demo does not
+  perform manifest or package requests.
+  The owner-authorized WLAN OTA installed the local 0.1.66 C6 SuperMini
+  build on the first upload. The app uses 1,911,728 bytes with 54,352
+  bytes free per slot. After restart all four stations were reachable
+  and the Matter fabric remained paired. Live Chromium read the
+  compressed public OTA package and, with a simulated newer manifest,
+  verified one download and an intercepted OTA prepare request. The
+  public WebFlasher still served 0.1.65 during the trial.
+  The 0.1.67 WebFlasher hero lists all four chip families, including C6,
+  in EN/DE. Keep its update instructions in sync with dashboard downloads.
+  All 14 local 0.1.67 images fit the existing OTA slots. Local free
+  app-slot space ranges from 21,504 bytes on three C3 profiles to
+  112,224 bytes on XIAO ESP32-S3. Compiler-reported static RAM ranges
+  from 53,496 to 66,748 bytes.
   The local browser checks covered a newer release, an equal and older
   release, invalid data, an unavailable network, and no request while
   collapsed. Manifest rendering was checked for all 14 profiles.
@@ -228,6 +245,20 @@ change. Keep current facts. User instructions win.
   SuperMini app uses 1,911,152 bytes with 54,928 bytes free per slot.
   Keep Identify and Remove side by side in each station header. If the
   title and actions need more space, wrap the action pair together.
+  Dangerzone configuration backups require a personal session. Include
+  station assignments, room label, custom hostname and GPIO bindings.
+  Exclude credentials, Matter fabric data and Matter endpoint identities.
+  Validate the file before confirmation and allow keeping the target
+  GPIO bindings. Keep local IDs and Matter bindings for matching stations.
+  Store a confirmed import's settings together in the station NVS record,
+  reusing the existing endpoint checkpoint order and restart workflow.
+  The owner-authorized C6 SuperMini OTA to the local 0.1.67 build
+  succeeded on its first upload. The app uses 1,919,488 bytes with
+  46,592 bytes free per slot. The four saved stations were reachable
+  after reboot and Matter remained paired. Live Chromium verified
+  authenticated export, preview validation with 4 and 16 stations,
+  rejection of an unsupported GPIO, and cancellation. The final
+  import request was intercepted to preserve the device configuration.
   The owner-approved WLAN OTA installed a local 0.1.47 layout test build
   on the C3 SuperMini in one upload. All 16 assignments and Matter pairing
   persisted, and all four real stations were reachable. A live 390 px

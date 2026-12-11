@@ -11,8 +11,10 @@ the 4 MB flash / 2 MB PSRAM version, including Zero-M with headers.
 
 The WebFlasher uses four USB segments at board-specific offsets. The partition
 table, both 1.875 MiB app slots and NVS addresses match across the profiles.
-For subsequent Wi-Fi updates, upload the selected board's `.lhota` through
-the dashboard. The ZIP includes USB segments, OTA, checksums, source and
+For subsequent Wi-Fi updates, open the firmware update panel in the dashboard.
+When it finds a newer version, select **Download and install** and confirm the
+restart. You can also upload the selected board's `.lhota` manually. The ZIP
+includes USB segments, OTA, checksums, source and
 dependency license notices.
 
 Close the installer to let the USB panel read the setup key and address.

@@ -1,4 +1,4 @@
-import { translations } from './translations.js?v=webflasher-8';
+import { translations } from './translations.js?v=webflasher-9';
 import { boardFamilies, validRsMatterParts } from './flash-layout.mjs?v=c6';
 import { watchDeviceInfo, parseDeviceInfo } from './serial-info.mjs?v=local-mode-0.1.15';
 import { parseMatterInfo } from './matter-info.mjs?v=0.1.29';
