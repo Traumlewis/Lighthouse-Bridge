@@ -803,6 +803,7 @@ bool sameOtaOwner() {
          equalSecret(server.header("X-OTA-Token"), otaToken) &&
          (!origin.length() || origin == "http://" + server.hostHeader());
 }
+#include "rs_slot.h"
 void acceptOtaBytes(uint8_t* bytes, size_t count) {
   if (!otaError.isEmpty()) return;
   const auto* partition = esp_ota_get_next_update_partition(nullptr);
@@ -903,6 +904,8 @@ void configureMaintenanceRoutes() {
     if (localWifiMode) restartAt = millis();
     emitDeviceInfo();
   });
+  server.on("/api/ota/slot", HTTP_GET, slotStatus);
+  server.on("/api/ota/slot", HTTP_POST, switchSlot);
   server.on("/api/ota/prepare", HTTP_POST, [] {
     if (!authenticated(true) || !sameOriginJson()) return;
     if (!esp_ota_get_next_update_partition(nullptr)) { fail(409, "OTA_UNAVAILABLE"); return; }
@@ -1254,7 +1257,7 @@ void configureRoutes() {
     if (uri == "/api/status" || uri == "/api/power" || uri == "/api/config" ||
         uri == "/api/scan" || uri == "/api/wifi" || uri == "/api/refresh" ||
         uri == "/api/buttons" || uri == "/api/network" || uri == "/api/key" || uri == "/api/username" || uri == "/api/login" || uri == "/api/logout" || uri == "/api/password" || uri == "/api/account" ||
-        uri == "/api/device" || uri == "/api/ota" || uri == "/api/ota/prepare" || uri == "/api/ota/cancel" ||
+        uri == "/api/device" || uri == "/api/ota" || uri == "/api/ota/slot" || uri == "/api/ota/prepare" || uri == "/api/ota/cancel" ||
         uri == "/api/matter" || uri == "/api/matter/commissioning") {
       if (authenticated()) fail(404, "NOT_FOUND");
       return;

@@ -94,10 +94,61 @@ change. Keep current facts. User instructions win.
   The optimized ELF, IRAM helpers, USB manifest, offsets, partition
   binary, OTA payload, package checksums and ZIP passed local checks.
   Compact software AES-128 and SHA-256 passed known-answer vectors.
-  Future flash optimization: check the C6 linker map for crypto code
-  duplicated between RustCrypto and mbedTLS. Measure the overlap first.
-  If a trial saves meaningful space, verify Wi-Fi setup, Matter pairing
-  and reconnect after reboot, and a complete WLAN OTA before adopting it.
+  The 0.1.68 crypto audit rebuilt C6 and C3 SuperMini with 1,920,880 and
+  1,946,096 app bytes, respectively. Their linked RustCrypto SHA-256
+  compression symbols occupy 548 and 12,994 bytes. ESP-IDF's SHA-256
+  implementation is also live. The disassembly shows SDK flash-image
+  verification calling it and the Wi-Fi supplicant calling mbedTLS
+  PBKDF2. Application callers include password hashing, remembered
+  session digests and OTA package validation. Moving only those callers
+  to Rust would leave the SDK callers in place.
+  An isolated C3 SuperMini build with only RustCrypto's compact SHA-2
+  backend enabled used 1,933,664 app bytes, saving 12,432 bytes and
+  leaving 32,416 bytes per slot. Static RAM remained 54,328 bytes.
+  The partition table, bootloader and boot-app0 matched the baseline.
+  OTA payload, package checksums and ELF guards passed. Eleven SHA-256,
+  HMAC-SHA256 and PBKDF2-HMAC-SHA256 reference vectors agreed between
+  both software backends. All eight Rust release tests passed with the
+  compact backend on the host. Use the same compact SHA-2 backend for
+  all profiles. The compact AES backend remains specific to C6.
+  The local adoption builds save 12,432 bytes on WeAct C3 and C3
+  SuperMini and 12,448 bytes on C3-Zero, with 32,416–32,432 bytes free
+  per app slot. All three still use 54,328 bytes of static RAM. The C6
+  SuperMini regression build matched its previous app and RAM sizes.
+  Verify the retained 548-byte Rust SHA-256 compression routine, ELF
+  guards, matching bootloader and partition segments, and OTA payloads.
+  The XIAO C3 saves 12,464 bytes and has 50,464 bytes free per slot.
+  The classic ESP32 saves 11,200 bytes. ESP32-KEY and all three S3
+  profiles save 11,184 bytes each. The linked Xtensa SHA-256 compression
+  routine shrank from 11,714 to 525 bytes. Static RAM was unchanged
+  on all six follow-up builds. ELF, USB and OTA payload, checksum and
+  unchanged pre-app segment checks passed, as did 28 Python tests.
+  Physical OTA with this change remains untested on classic ESP32,
+  S3 and C3. Classic ESP32 and S3 commissioning remain untested.
+  The owner-authorized C3-Zero USB trial backed up the active 0.1.67
+  app and verified its image digest. The local compact 0.1.68 app
+  (1,933,648 bytes) was written and hash-verified in app0 only.
+  The ROM bootloader still answered after the automatic reset.
+  After the owner reconnected USB, 0.1.68 rejoined home Wi-Fi.
+  The login endpoint answered and the dashboard matched the built
+  payload exactly. USB reported 16 stations, four reachable, Matter
+  ready and paired with its commissioning window closed. Operational
+  Matter DNS-SD answered. The owner-authorized C3-Zero pairing window
+  closed after 31 seconds. The allocation failure count stayed at eight
+  throughout the sample. The log included unsupported attribute,
+  command and cluster responses and a successful attribute write.
+  The owner confirmed that Alexa showed the bridge and all four real
+  stations after setup. The paired flag was already true before the
+  test. At 396 seconds uptime, USB still reported Matter ready and
+  paired, no Matter error and four reachable stations. Switching from
+  Alexa was not tested during this trial.
+  Evaluate a Rust application on ESP-IDF one subsystem at a time.
+  Preserve the Wi-Fi and web-auth records, Matter fabrics and endpoint
+  identities, and the complete two-slot OTA layout. Before adopting a
+  migration, verify a normal WLAN OTA from the previous firmware on the
+  C6, including Wi-Fi reconnect, existing web credentials and remembered
+  login, and control from the existing Matter pairing. Rebuild the C3
+  for flash-size regression checks.
   EN/DE setup and Local Mode browser and native HTTP, station config,
   GPIO preferences, endpoint registry and status tests passed.
   All eight Rust release tests passed with the compact flags. The
@@ -216,7 +267,20 @@ change. Keep current facts. User instructions win.
   The OTA picker styles the native file input with translated empty-state
   text and shows the selected filename. Keep native keyboard access, the
   required `.lhota` input and the separate Install update action.
-  The signed-in Wi-Fi update panel fetches only the public manifest for
+  From 0.1.69 check the inactive app on panel open and again before
+  switching. Require a personal session, same-origin JSON, the prepared
+  OTA owner token, idle BLE, matching version, valid ESP image and hash,
+  product, chip, flash size and board identity. Only change the boot
+  selection after confirmation. Never write either app or NVS on switch.
+  Use the LH-SLOT board/version marker for new builds and the legacy
+  dashboard ETag table for 0.1.64, 0.1.65, 0.1.67 and 0.1.68. Keep
+  unrecognized, invalid or same-version slots hidden. The older dashboard
+  may require a normal Wi-Fi update to return to the new firmware.
+  Add site/releases/<version>.json for every release with English and
+  German entries tagged new, change, fix or remove. Validate it in Pages
+  assembly. Load it in the confirmation dialog only on user request,
+  before fetching a package. Center both mobile WebFlasher actions.
+  The signed-in Wi-Fi update panel fetches the public manifest for
   the firmware's specific board when opened. Compare numeric versions,
   omit credentials and referrers, and cancel a check on close or sign-out.
   For a newer release, offer an explicit download-and-install action with

@@ -1,0 +1,9 @@
+{
+  "version": "0.1.69",
+  "entries": [
+    {"tag":"new","en":"Switch back to a compatible firmware version stored on the bridge.","de":"Wechsle zu einer kompatiblen Firmware zurück, die auf der Bridge gespeichert ist."},
+    {"tag":"new","en":"Read the release notes before installing an online update.","de":"Lies die Versionshinweise vor der Installation eines Online-Updates."},
+    {"tag":"change","en":"Compact SHA-2 saves about 11–12 KiB of flash on ESP32, C3 and S3. C6 already uses it.","de":"Kompaktes SHA-2 spart auf ESP32, C3 und S3 rund 11–12 KiB Flash. Der C6 nutzt es bereits."},
+    {"tag":"fix","en":"The WebFlasher now centers both USB button labels on mobile screens.","de":"Im mobilen WebFlasher sind die Texte beider USB-Buttons jetzt zentriert."}
+  ]
+}

@@ -450,6 +450,22 @@ partition. API keys/bootstrap sessions cannot prepare, inspect or upload updates
 The partition table and NVS locations do not change.
 Opening the update panel makes a browser-only request to the board's public
 WebFlasher manifest to compare the installed and published versions.
+The browser fetches `releases/<version>.json` when the user requests an
+online installation. The confirmation dialog shows the selected language
+and allows cancellation before any firmware download or OTA preparation.
+
+The panel also requests `GET /api/ota/slot` locally. A personal session
+receives the current firmware identifier and an optional `previous` version.
+The bridge verifies the inactive image and checks the board identity.
+It recognizes legacy board-specific dashboard hashes for 0.1.64, 0.1.65,
+0.1.67 and 0.1.68. Unrecognized or same-version images have no button.
+
+To switch slots, perform steps 1 and 2 below, then send
+`POST /api/ota/slot` with `X-OTA-Token` and JSON such as
+`{"version":"0.1.68"}`. The bridge rechecks the target and version before
+selecting it. Success returns `200 {"restarting":true}`. No firmware is
+uploaded and neither the settings nor the running image are overwritten.
+Cancel an idle preparation after a failed switch.
 
 1. `POST /api/ota/prepare`, JSON `{}`: pauses new BLE jobs, waits for any current
    background read/cleanup. Commands/discovery/maintenance return `409 BLE_BUSY`.
@@ -461,7 +477,7 @@ WebFlasher manifest to compare the installed and published versions.
    cookie and `X-OTA-Token`. Do not set multipart Content-Type manually; let the
    browser supply its boundary. An Origin header, if present, must match Host.
 4. Success: `200 {"installed":true,"restarting":true}`; reboot follows after about
-   1.5 s. Sessions are cleared on reboot. No power commands occur at startup.
+   1.5 s. Only remembered sessions survive reboot. No power commands occur at startup.
 5. `POST /api/ota/cancel`, JSON `{}`: releases a prepared idle update. An active
    upload or committed installation cannot be cancelled through this endpoint.
    Connection-aborted uploads abort the firmware writer and release BLE.

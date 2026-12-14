@@ -47,16 +47,22 @@ uses the Rust rs-matter stack and presents stations as individual Matter lights.
 | Local and Remote modes | Connect directly over local Wi-Fi or use [GPIO buttons](docs/GPIO-BOARDS.md) for Bluetooth control from deep sleep. |
 | Dashboard and [local API](docs/API.md) | Manage stations and access, inspect Bluetooth diagnostics, restart, or confirm a factory reset. |
 | Configuration backups | Export or restore station assignments, names and GPIO bindings in Dangerzone. |
-| Wi-Fi updates | Check for a newer version and install it from the dashboard, or choose a board-specific update file. |
+| Wi-Fi updates | Read release notes in English or German, install an update, or switch back to a compatible version stored on the bridge. |
 
 For Wi-Fi updates, choose the `.lhota` that matches your board and upload it in
 the dashboard. The OTA container validates the board chip and file integrity.
 Use firmware from the project WebFlasher. Keep power connected until it restarts.
 
+**Back to …** appears below **Install update** when the other slot holds
+a verified, different version for the same board. Confirm to restart into it.
+This changes the firmware only. It does not restore an older configuration.
+Firmware before 0.1.69 has no switch button. Use its normal Wi-Fi update
+to return to the current version.
+
 ## Build
 
 See [firmware build instructions](firmware/README.md) for pinned dependencies,
-the nine build commands, and local checks. GitHub Actions builds all nine profiles
+the fourteen build commands, and local checks. GitHub Actions builds all fourteen profiles
 and deploys the verified files to the same WebFlasher.
 
 ## License

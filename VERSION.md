@@ -1,5 +1,15 @@
 # Version history
 
+## Firmware switching and release notes — LH-Bridge 0.1.69
+
+- Switch back to a verified firmware in the other OTA slot. Switching
+  restarts the bridge and keeps its settings. Older firmware may lack
+  the switch button. Use its normal Wi-Fi update to upgrade again.
+- Show English or German release notes before confirming a direct update.
+- Use compact RustCrypto SHA-2 on ESP32, C3 and S3, saving 11–12 KiB per
+  app slot. C6 already uses the compact backend.
+- Center both WebFlasher action labels on mobile.
+
 ## Remembered sign-in and ESP detection — LH-Bridge 0.1.68
 
 - Add an option under **Password and Username** to keep this browser

@@ -50,6 +50,14 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
    const install=await page.locator('#matter-install').boundingBox();
    assert.ok(detect.x+detect.width<=install.x);
    assert.equal(detect.y,install.y);
+   if(width<=760)for(const button of ['#detect-esp','#matter-install']){
+    const offset=await page.locator(button).evaluate(el=>{
+     const range=document.createRange();range.selectNodeContents(el);
+     const box=el.getBoundingClientRect();
+     return Math.max(...Array.from(range.getClientRects(),r=>Math.abs(r.x+r.width/2-box.x-box.width/2)));
+    });
+    assert.ok(offset<1,lang+' '+width+' '+button+' offset '+offset);
+   }
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  }
  await page.setViewportSize({width:390,height:1000});

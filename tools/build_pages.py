@@ -90,6 +90,13 @@ def publish_demo(output):
 
 def build():
     verify_vendor()
+    notes = json.loads((ROOT / 'site/releases' / f'{VERSION}.json').read_text())
+    entries = notes.get('entries')
+    if (notes.get('version') != VERSION or not isinstance(entries, list) or not 1 <= len(entries) <= 40
+            or any(entry.get('tag') not in ('new', 'change', 'fix', 'remove') or
+                   any(not isinstance(entry.get(lang), str) or not entry[lang].strip()
+                       for lang in ('en', 'de')) for entry in entries)):
+        raise ValueError(f'Invalid bilingual release notes for {VERSION}')
     with TemporaryDirectory(prefix='.pages-', dir=ROOT) as workspace:
         output = Path(workspace) / 'site'
         shutil.copytree(ROOT / 'site', output)

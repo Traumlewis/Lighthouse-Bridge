@@ -284,7 +284,7 @@ footer { gap: 8px 18px; padding-top: 20px; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
   }
-  .install-actions button { width: 100%; height: 100%; }
+  .install-actions button { width: 100%; height: 100%; justify-content: center; text-align: center; }
 }
 
 @media (max-width: 380px) {

@@ -18,7 +18,7 @@ from rs_matter_link import (
     validate_wifi_wrapper, validate_riscv_register_helpers,
 )
 
-VERSION = '0.1.68'
+VERSION = '0.1.69'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -32,7 +32,7 @@ BUILD_SOURCES = (
     'tools/build_rs_matter.py', 'tools/firmware_assets.py', 'tools/ota_package.py',
     'tools/rs_matter_link.py', 'tools/rs_boards.py', 'tools/requirements-matter-build.txt',
     'tools/prepare_c6_sdk.py',
-    LOGO_SOURCE,
+    LOGO_SOURCE, 'tools/legacy_dashboards.json',
     *(path for _, path in PORTAL_ASSETS),
 )
 
@@ -113,6 +113,12 @@ def main():
     shutil.copy2(ROOT / 'partitions.csv', sketch)
     (sketch / 'web_ui_gzip.h').write_text(render_dashboard(VERSION, board['label'], args.board, sketch / 'matter-ui.html'))
     (sketch / 'wifi_portal_gzip.h').write_text(render_portal_assets())
+    legacy = json.loads((ROOT / 'tools/legacy_dashboards.json').read_text())[args.board]
+    (sketch / 'slot_identity.h').write_text(
+        f'#define LH_SLOT_PREFIX "LH-SLOT:{args.board}:"\n'
+        'constexpr bridge::LegacyDashboard legacyDashboards[] = {\n'
+        + ''.join(f'  {{"{version}", "{etag}"}},\n' for version, etag in legacy.items())
+        + '};\n')
     shutil.copy2(ROOT/'firmware/rs_platform.cpp',sketch/'rs_platform.cpp')
     crate=ROOT/'firmware/rust'
     rustlib=crate/'target'/board['target']/'release/liblighthouse_rs_matter.a'
@@ -134,10 +140,10 @@ def main():
             # The pinned RISC-V outliner can clobber a live t1 in an outlined
             # tail call. This was observed in the C3 commissioning crash.
             rust_flags += ' -C llvm-args=-enable-machine-outliner=never'
+        # Use RustCrypto's compact SHA-2 backend on all supported chips.
+        rust_flags += ' --cfg sha2_backend_soft="compact"'
         if c6:
-            # Use RustCrypto's compact software implementations, preserving
-            # the algorithms and all Matter protocol options.
-            rust_flags += ' --cfg sha2_backend_soft="compact" --cfg aes_backend_soft="compact"'
+            rust_flags += ' --cfg aes_backend_soft="compact"'
         rust_target_env = board['target'].upper().replace('-', '_')
         rust_env[f'CARGO_TARGET_{rust_target_env}_RUSTFLAGS'] = rust_flags
         # Classic ESP32 needs flash headroom for both Lighthouse protocols.
@@ -203,6 +209,9 @@ def main():
     if (b'LHBRIDGE-RUNTIME-V1-ESP32' not in segments[-1][1] or VERSION.encode() not in segments[-1][1]
             or b'Lighthouse-Bridge' not in segments[-1][1]):
         raise ValueError('Application is not the expected Lighthouse Bridge build')
+    identity = f'LH-SLOT:{args.board}:{VERSION}'.encode() + b'\0'
+    if segments[-1][1][:0x40000].count(identity) != 1:
+        raise ValueError('Missing or ambiguous firmware slot identity')
     output = ROOT / 'dist/rs-matter'
     if args.board!='esp32': output=output/args.board
     output.mkdir(parents=True, exist_ok=True)

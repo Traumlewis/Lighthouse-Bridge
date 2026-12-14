@@ -9,7 +9,15 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
  try{
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   let signedIn=false,installed=false,invalid=true,rootReads=0,reconnects=0,uploads=0,mutations=[];
-  let servedVersion='0.1.68';
+  let servedVersion='0.1.69';
+  let notesReads=0,slotReads=0,slotWrites=0,notesVersion='0.1.100';
+  await page.route('https://traumlewis.github.io/Lighthouse-Bridge/releases/0.1.100.json',route=>{
+   notesReads++;
+   assert.equal(route.request().headers().cookie,undefined);
+   assert.equal(route.request().headers().referer,undefined);
+   const entries=['new','change','fix','remove'].map(tag=>({tag,en:'English',de:'Deutsch <b>Text</b>'}));
+   return route.fulfill({headers:{'access-control-allow-origin':'*'},json:{version:notesVersion,entries}});
+  });
   let versionReads=0,packageReads=0,packageAvailable=false,latest={version:'0.1.100'};
   await page.route('https://traumlewis.github.io/Lighthouse-Bridge/manifest.json',route=>{
    versionReads++;
@@ -28,12 +36,12 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   });
   const stations=['on','unknown','sleep','standby'].map((observed,i)=>({id:i+1,name:'Station '+(i+1),mac:'02:00:00:00:00:0'+(i+1),configured:true,
    observed,observed_raw:[11,-1,0,2][i],reachable:i!==1,observed_ms:89000,command_status:'none',requested:null,pending:false,busy:false}));
-  const status={version:'0.1.68',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,alexa_started:true,
+  const status={version:'0.1.69',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,alexa_started:true,
    ip:'192.0.2.1',hostname:'lighthouse-bridge-a1b2c3',uptime_ms:90000,stations,discovered:[]};
   const account={setup_ssid:'Lighthouse-Bridge-Setup-A1B2C3',password_required:false,api_key:'1234567890abcdef12345678',hostname:'lighthouse-bridge-a1b2c3',alexa_protocol:'matter',matter_ready:true};
   await page.route('http://bridge.test/**',async route=>{
    const r=route.request(),uri=new URL(r.url()).pathname;
-   if(uri==='/'){rootReads++;return route.fulfill({contentType:'text/html',body:html.replaceAll('0.1.68',servedVersion)});}
+   if(uri==='/'){rootReads++;return route.fulfill({contentType:'text/html',body:html.replaceAll('0.1.69',servedVersion)});}
    if(r.method()==='POST')mutations.push(uri);
    if(uri==='/api/login'&&r.method()==='GET')return route.fulfill({json:{username_enabled:false,version:servedVersion}});
     if(uri==='/api/login'){signedIn=true;return route.fulfill({json:{password_required:false}});}
@@ -55,6 +63,16 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
      return route.fulfill({status:202,json:{job:7}});
     }
     return route.fulfill({json:{job:7,pending:false,info:{type:'Lighthouse V2',name:'LHB-12345678',firmware:'R: 1.2.3\nM: 4.5.6\nB: 7.8.9',channel:1,manufacturer:'Example <b>Vendor</b>',model:112233,serial:'FB0012345678'}}});
+   }
+   if(uri==='/api/ota/slot'){
+    if(r.method()==='GET'){slotReads++;return route.fulfill({json:{previous:'0.1.68'}});}
+    slotWrites++;
+    assert.equal(r.headers()['x-ota-token'],'synthetic-token');
+    assert.deepEqual(r.postDataJSON(),{version:'0.1.68'});
+    if(slotWrites===1)return route.fulfill({status:409,json:{error:'OTA_UNAVAILABLE'}});
+    installed=true;reconnects=0;
+    servedVersion=status.version='0.1.68';
+    return route.fulfill({json:{restarting:true}});
    }
    if(uri==='/api/ota/prepare')return route.fulfill({status:202,json:{token:'synthetic-token',ready:true,max_bytes:0x1e0000,...(invalid?{}:{raw_upload:true})}});
    if(uri==='/api/ota/cancel')return route.fulfill({json:{cancelled:true}});
@@ -168,7 +186,7 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   await page.waitForFunction(()=>matterInfo===null);
   await page.setViewportSize({width:390,height:1100});
   await page.screenshot({path:path.join(root,'.pio/rs-0111-mobile.png'),fullPage:true});
-  assert.equal(versionReads,0);
+  assert.equal(versionReads,0);assert.equal(slotReads,0);
   const ota=page.locator('#ota-settings');
   const summary=ota.locator('summary');
   await summary.click();
@@ -178,15 +196,34 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   const online=page.locator('#ota-online');
   assert.equal(await online.isVisible(),true);
   assert.equal(packageReads,0);
-  await online.click(); // Playwright dismisses the confirmation by default.
-  assert.equal(packageReads,0);
-  page.once('dialog',dialog=>dialog.accept());
+  const back=page.locator('#slot-back');
+  await back.waitFor();
+  assert.equal(await back.textContent(),'Zurück zu 0.1.68');
+  assert.ok((await back.boundingBox()).y>(await page.locator('#ota-update').boundingBox()).y);
+  await back.click();
+  assert.equal(slotWrites,0);
+  assert.equal(notesReads,0);
   await online.click();
+  await page.locator('#release-list li').first().waitFor();
+  assert.deepEqual(await page.locator('#release-list b').allTextContents(),['Neu','Geändert','Behoben','Entfernt']);
+  assert.ok((await page.locator('#release-list').textContent()).includes('Deutsch <b>Text</b>'));
+  await page.locator('#release-cancel').click();
+  assert.equal(packageReads,0);
+  notesVersion='0.1.99';
+  await online.click();
+  await page.waitForFunction(()=>!document.querySelector('#release-install').disabled);
+  assert.equal(await page.locator('#release-list').textContent(),'Versionshinweise nicht verfügbar.');
+  await page.locator('#release-install').click();
   await page.waitForFunction(()=>!otaBusy&&document.getElementById('ota-status').textContent.includes('konnte nicht geladen'));
   assert.equal(packageReads,1);
   assert.ok(!mutations.includes('/api/ota/prepare'));
+  page.once('dialog',dialog=>dialog.accept());
+  await back.click();
+  await page.waitForFunction(()=>!otaBusy&&document.querySelector('#ota-status').textContent.includes('Slot'));
+  assert.equal(slotWrites,1);
+  assert.ok(mutations.includes('/api/ota/cancel'));
   for(const [reply,message] of [
-   [{version:'0.1.68'},'Auf dem neuesten Stand.'],
+   [{version:'0.1.69'},'Auf dem neuesten Stand.'],
    [{version:'0.1.65'},'Die installierte Version ist neuer.'],
    [{version:'invalid'},'Versionsprüfung nicht verfügbar.'],
    [null,'Versionsprüfung nicht verfügbar.'],
@@ -229,8 +266,8 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   await summary.click();
   await online.waitFor();
   const stillOld=page.waitForResponse(r=>r.url().endsWith('/api/account')&&r.status()===200);
-  page.once('dialog',dialog=>dialog.accept());
-  await online.click();await stillOld;
+  notesVersion='0.1.100';
+  await online.click();await page.locator('#release-install').click();await stillOld;
   assert.equal(packageReads,2);
   assert.equal(rootReads,1,'the old authenticated server must not trigger a premature reload');
   await page.locator('#login-panel').waitFor({state:'visible',timeout:20000});
@@ -262,6 +299,18 @@ const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(
   assert.equal(rootReads,4,'a version mismatch on an authenticated status also reloads the page');
   assert.equal(uploads,2,'external firmware detection never writes another image');
 
+  await page.waitForFunction(()=>loggedIn&&current?.version===pageFirmwareVersion&&!polling);
+  await page.evaluate(()=>setLanguage('en',true));
+  latest={version:'100.0.0'};
+  await summary.click();
+  await back.waitFor();
+  assert.equal(await back.textContent(),'Back to 0.1.68');
+  page.once('dialog',dialog=>dialog.accept());
+  await back.click();
+  await page.waitForFunction(()=>document.getElementById('version-toggle').textContent==='LH-Bridge 0.1.68');
+  assert.equal(slotWrites,2);
+  assert.equal(uploads,2,'switching must not upload a file');
+  assert.equal(rootReads,5,'switching reloads once');
   assert.equal(mutations.some(p=>['/api/power','/api/config','/api/matter/commissioning'].includes(p)),false);
   assert.deepEqual(errors,[]);await page.close();
   console.log('rs-matter preferences passed: EN/DE desktop/mobile status placement, measured badge colors/contrast, branding, failed-OTA no reload and successful-OTA reconnect/reload without re-upload.');
