@@ -50,7 +50,7 @@ const source=fs.readFileSync('.pio/rs-matter-sketch/RsMatter/web_ui_gzip.h','utf
  await page.locator('#gpio-form button').click();await page.waitForFunction(()=>document.querySelector('#message').textContent.includes('saved')||document.querySelector('#message').textContent.includes('gespeichert'));
  assert.deepEqual(bindings,[{pin:25,action:'all_on'},{pin:26,action:'all_off'}]);assert.equal(calls.filter(x=>x.p==='/api/buttons'&&x.method==='POST').length,1);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
- const settingsActions = await page.locator('.settings-actions').evaluateAll(rows => {
+ const settingsActions = await page.locator('details .settings-actions').evaluateAll(rows => {
    for(const row of rows) row.closest('details').open=true;
    return rows.filter(row=>row.getClientRects().length).map(row=>{
      const left = row.closest('details').querySelector('summary').getBoundingClientRect().left;

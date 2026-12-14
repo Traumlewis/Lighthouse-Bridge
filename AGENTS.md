@@ -280,6 +280,13 @@ change. Keep current facts. User instructions win.
   German entries tagged new, change, fix or remove. Validate it in Pages
   assembly. Load it in the confirmation dialog only on user request,
   before fetching a package. Center both mobile WebFlasher actions.
+  Local 0.1.69 builds, package and Pages checks passed on 14 profiles,
+  with 29,088–119,408 bytes free per app slot. The native slot reader
+  identified 56 legacy and 14 new images and rejected mismatched profiles.
+  The legacy identifiers matched all 14 published 0.1.68 packages.
+  All 28 Python tests and browser scenarios passed, including simulated
+  successful, refused and cancelled switches, bilingual release notes
+  and mobile button text centering. Physical slot switching is untested.
   The signed-in Wi-Fi update panel fetches the public manifest for
   the firmware's specific board when opened. Compare numeric versions,
   omit credentials and referrers, and cancel a check on close or sign-out.
