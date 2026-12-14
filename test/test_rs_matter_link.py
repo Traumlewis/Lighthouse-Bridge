@@ -45,6 +45,16 @@ class AllocationDiagnosticLinkTests(unittest.TestCase):
     def test_final_iram_hook_and_dram_data(self):
         self.assertEqual(len(validate_diagnostics_symbols(self.listing())), 4)
 
+    def test_c3_failure_counters_require_internal_ram(self):
+        listing = self.listing().replace('40081338', '403802de').replace('3ffc', '3fca')
+        listing += '\n3fca2f60 b _ZN13rsDiagnosticsL11failuresDmaE'
+        with self.assertRaisesRegex(ValueError, 'Missing allocation diagnostic symbol: failures_2312'):
+            validate_diagnostics_symbols(listing, 'ESP32-C3')
+        listing += '\n3fca2f5c b _ZN13rsDiagnosticsL12failures2312E'
+        self.assertEqual(len(validate_diagnostics_symbols(listing, 'ESP32-C3')), 6)
+        with self.assertRaisesRegex(ValueError, 'Unsafe allocation diagnostic symbol: failures_dma'):
+            validate_diagnostics_symbols(listing.replace('3fca2f60', '3c102f60'), 'ESP32-C3')
+
     def test_lto_inline_section_loss_and_missing_hook_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Unsafe allocation diagnostic symbol: allocation_failed_hook'):
             validate_diagnostics_symbols(self.listing().replace('40081338', '400db348'))

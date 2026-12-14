@@ -1,5 +1,21 @@
 # Version history
 
+## C3 memory and compact AES — LH-Bridge 0.1.75
+
+- Ship the compact AES and C3 status changes tested in 0.1.70 and 0.1.71.
+- Validate that both new allocation counters reside in internal RAM on C3.
+- Versions 0.1.72 through 0.1.74 were local diagnostics only.
+
+## C3 memory trial — LH-Bridge 0.1.71
+
+- Use foreground stack space for station snapshots on C3. Add optional
+  allocation and stack diagnostics to authenticated status requests.
+
+## Compact AES — LH-Bridge 0.1.70
+
+- Use compact RustCrypto AES on ESP32, C3 and S3 as on C6. This frees
+  about 2.4–2.9 KiB per app slot on the three measured boards.
+
 ## Firmware switching and release notes — LH-Bridge 0.1.69
 
 - Switch back to a verified firmware in the other OTA slot. Switching

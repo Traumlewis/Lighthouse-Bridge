@@ -46,6 +46,11 @@ def validate_diagnostics_symbols(nm_output, family='ESP32'):
         'failures': r'_ZN13rsDiagnosticsL8failuresE',
         'last_report_ms': r'_ZN13rsDiagnosticsL12lastReportMsE',
     }
+    if family == 'ESP32-C3':
+        prefixes.update({
+            'failures_dma': r'_ZN13rsDiagnosticsL11failuresDmaE',
+            'failures_2312': r'_ZN13rsDiagnosticsL12failures2312E',
+        })
     found = {}
     for line in nm_output.splitlines():
         match = re.fullmatch(r'\s*([0-9a-fA-F]+)\s+(\S)\s+(\S+)\s*', line)

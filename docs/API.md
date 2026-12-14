@@ -281,6 +281,25 @@ Top-level fields include `max_stations:16`, `maintenance`, `setup_ssid`,
 Deletion/reordering never renumbers survivors; IDs may have gaps. Responses are
 sorted by ID. A removed ID can be reused by a later new entry. Alexa identities
 remain separate and stable for retained entries.
+
+On C3 from 0.1.71, add `memory=1` to an authenticated status request
+to include diagnostic fields. For example, use
+`/api/status?memory=1&details=0&discovery=0` for a compact sample.
+
+- `alloc_failures` counts failed allocation attempts since boot.
+  `alloc_2312` counts attempts requesting exactly 2,312 bytes and
+  `alloc_dma` counts attempts requiring DMA memory. The groups can overlap.
+- `alloc_during_http` counts allocation failures observed during completed
+  or interrupted dashboard and status transfers, including concurrent tasks.
+  A transfer contributes only after it ends. Timing alone cannot identify
+  which task requested the memory.
+- `ble_memory_refusals` counts jobs blocked by the BLE memory guard,
+  including deferred reads that can later succeed.
+- `dma_free` and `dma_largest` give current free internal DMA bytes and
+  the largest contiguous DMA block in bytes. `loop_stack_min` and
+  `ble_stack_min` report minimum free stack bytes for the main and BLE
+  tasks. The BLE value appears after the first worker measurement.
+
 A station entry looks like this:
 
 ```json

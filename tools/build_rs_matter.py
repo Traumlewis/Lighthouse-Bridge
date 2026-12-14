@@ -18,7 +18,7 @@ from rs_matter_link import (
     validate_wifi_wrapper, validate_riscv_register_helpers,
 )
 
-VERSION = '0.1.69'
+VERSION = '0.1.75'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -140,10 +140,9 @@ def main():
             # The pinned RISC-V outliner can clobber a live t1 in an outlined
             # tail call. This was observed in the C3 commissioning crash.
             rust_flags += ' -C llvm-args=-enable-machine-outliner=never'
-        # Use RustCrypto's compact SHA-2 backend on all supported chips.
+        # Use RustCrypto's compact SHA-2 and AES backends on all supported chips.
         rust_flags += ' --cfg sha2_backend_soft="compact"'
-        if c6:
-            rust_flags += ' --cfg aes_backend_soft="compact"'
+        rust_flags += ' --cfg aes_backend_soft="compact"'
         rust_target_env = board['target'].upper().replace('-', '_')
         rust_env[f'CARGO_TARGET_{rust_target_env}_RUSTFLAGS'] = rust_flags
         # Classic ESP32 needs flash headroom for both Lighthouse protocols.

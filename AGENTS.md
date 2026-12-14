@@ -110,7 +110,105 @@ change. Keep current facts. User instructions win.
   HMAC-SHA256 and PBKDF2-HMAC-SHA256 reference vectors agreed between
   both software backends. All eight Rust release tests passed with the
   compact backend on the host. Use the same compact SHA-2 backend for
-  all profiles. The compact AES backend remains specific to C6.
+  all profiles. From 0.1.70 use compact RustCrypto AES on all profiles.
+  Isolated compact AES builds against local 0.1.69 saved 2,960 bytes
+  on C3-Zero, 2,496 on classic ESP32 and 2,480 on S3 SuperMini.
+  The respective free bytes per app slot were 32,064, 41,440 and
+  102,432. Static RAM and pre-app segments were unchanged. USB layout,
+  OTA payloads, checksums and ELF guards passed. Both software backends
+  passed the AES-128 reference vector and 80 host AES-CCM cases against
+  an independent reference, including rejection of altered tags.
+  Local 0.1.70 packages and isolated Pages assembly passed on C3-Zero,
+  classic ESP32 and S3 SuperMini with 32,064, 41,456 and 102,464 bytes
+  free per slot respectively. Dashboard browser checks passed.
+  Opening the C3-Zero USB port appeared to reset the board on 0.1.69.
+  The owner-authorized WLAN OTA succeeded on the first upload. The
+  exact 0.1.70 dashboard, login, 16 entries, four reachable stations,
+  paired Matter status and previous slot 0.1.69 were verified.
+  Station 1 reported booting 2,501 ms after the On request and confirmed
+  sleep 5,280 ms after the next request. Full On was not observed before
+  sleep. No baseline command was observed on 0.1.69. No new commissioning
+  or physical compact AES test on classic ESP32 or S3 was performed.
+  A subsequent 10-minute C3-Zero 0.1.70 test used the existing Alexa
+  pairing. Station 1 reached On seven times, with six intervening sleep
+  states, and was last observed On. All 120 HTTP status samples showed
+  16 entries, four reachable stations and Matter ready and paired.
+  No BLE_NO_MEMORY appeared in those samples. Ten dashboard reloads
+  matched the initial payload and uptime increased throughout.
+  Sampled free heap ranged from 9,224 to 18,748 bytes. The smallest
+  observed largest data block was 7,668 bytes. The sum of per-region
+  minimum free heap values reached 148 bytes. HTTP sampling does not
+  rule out transient allocation failures between requests.
+  The local 0.1.71 C3 trial holds station snapshots in at most 1,920
+  bytes of request-local loop stack. Keep the existing stack reservations,
+  separate discovery allocations, two-pass snapshot, response pacing and
+  BLE memory guard. Native tests verified byte-identical compact and full
+  output, zero station heap allocations, and cleanup after partial discovery
+  allocation failures. AddressSanitizer and UndefinedBehaviorSanitizer passed.
+  On C3, authenticated status accepts memory=1 for allocation, DMA and
+  stack counters. Count failed attempts even when UART output is throttled.
+  Counts during HTTP include concurrent activity and do not identify
+  the allocating task. The C3-Zero image uses 1,934,752 bytes with 31,328
+  free per slot and 54,344 bytes of static RAM. Both new heap-hook counters
+  were verified in internal DRAM. The owner-approved WLAN update from
+  0.1.70 succeeded on the first attempt. The board served the expected
+  dashboard, retained Wi-Fi, web login, all 16 entries and Matter pairing,
+  and offered 0.1.70 in the other slot.
+  Both three-minute samples completed 36 status requests and three
+  dashboard reloads. Median sampled free heap was 16,808 bytes before
+  and 19,402 after OTA. Different uptimes limit direct comparison.
+  By the last 0.1.71 status sample, 29 allocation attempts had failed,
+  20 requesting 2,312 bytes and nine requiring DMA. Of the 29, 24
+  occurred during HTTP transfers. The BLE guard counted zero refusals.
+  Minimum sampled foreground and worker stack headroom was 6,548 and
+  3,452 bytes respectively. All four real stations were reachable from
+  the second sample onward. Long-term fragmentation remains untested.
+  The local follow-up found 442 logged 2,312-byte allocation failures
+  across eight historical logs, all with capabilities 0x1800 (internal
+  and default). The 0.1.71 C3 ELF shows Wi-Fi allocation functions
+  forwarding to the standard allocator. The NimBLE platform allocator
+  uses 0x804. Size and capabilities alone cannot identify the caller.
+  The owner subsequently authorized a WLAN test of the isolated
+  0.1.72 C3-Zero diagnostic build. Installation succeeded on the first
+  upload. Its dashboard matched, with 0.1.71 available in the other
+  slot. The three-minute cutoff left 35 complete status samples and
+  two verified dashboard reloads. All samples showed 16 entries, four
+  reachable stations, paired Matter and no BLE memory refusals or reset.
+  All 11 failed 2,312-byte requests ran in the Wi-Fi task with caps
+  0x1800 and the same return PC. The matching ELF and map identify
+  esf_buf_alloc_dynamic in libpp.a(esf_buf.o). Two additional attempts
+  required DMA. All 13 occurred during HTTP transfers. The direction
+  of the Wi-Fi traffic is unknown. The allocator wrappers are local
+  diagnostics only.
+  The isolated 0.1.73 C3-Zero trial checks for a 4,096-byte internal
+  default block alongside the existing 2,048-byte DMA guard. Extra
+  waits are limited to four 12 ms retries per chunk and 24 per response.
+  Native transport tests and package checks passed. Owner-approved WLAN
+  OTA succeeded and 0.1.72 remains available. The monitor stopped after
+  120 seconds when the loop stack low-water mark fell from 6,376 to 712
+  bytes between samples. No reset occurred. All 25 status samples and
+  both dashboard reads passed with all four real stations reachable.
+  Over the same 120 seconds, 0.1.72 recorded nine 2,312-byte and two
+  DMA failures versus seven and zero on 0.1.73. Eight extra waits were
+  counted. This single comparison does not establish a causal improvement
+  or explain the stack low-water mark. Keep the trial out of releases.
+  The isolated 0.1.74 C3-Zero diagnostic build recorded foreground
+  stack low-water marks around HTTP and Matter calls. The owner-approved
+  WLAN upload disconnected on the first attempt. The board stayed on
+  0.1.73 until the second upload succeeded at 7 ms per 256-byte block.
+  The dashboard matched and the previous slot reported 0.1.73.
+  All 35 status requests and two dashboard reloads passed in 170 seconds.
+  Four physical stations remained reachable and Matter stayed paired.
+  The lowest observed reserve was 6,376 bytes during the Matter pump
+  inside a compact status write. The stack pointer was already 6,496
+  bytes below the loop reference on entering that probe. Five 2,312-byte
+  allocation failures occurred, with no DMA failures or extra RAM waits.
+  The 712-byte minimum did not recur and its cause remains unconfirmed.
+  Release 0.1.75 combines the compact AES and C3 snapshot changes from
+  0.1.70 and 0.1.71. Guard the two new C3 counters in the linked ELF.
+  Keep the 0.1.72–0.1.74 allocator wrappers, experimental pacing and
+  phase probes out of production. The next C3 investigation is reducing
+  nested Matter polling during status transfers. See docs/VALIDATION.md.
   The local adoption builds save 12,432 bytes on WeAct C3 and C3
   SuperMini and 12,448 bytes on C3-Zero, with 32,416–32,432 bytes free
   per app slot. All three still use 54,328 bytes of static RAM. The C6
@@ -286,7 +384,11 @@ change. Keep current facts. User instructions win.
   The legacy identifiers matched all 14 published 0.1.68 packages.
   All 28 Python tests and browser scenarios passed, including simulated
   successful, refused and cancelled switches, bilingual release notes
-  and mobile button text centering. Physical slot switching is untested.
+  and mobile button text centering. The owner confirmed a successful
+  physical slot switch. The board and version pair were not specified.
+  Separately, the C3-Zero served the exact 0.1.68 dashboard and reported
+  home Wi-Fi, Matter ready and paired, and four reachable stations out
+  of 16 entries. Its uptime did not indicate a recent restart.
   Actions run 49313504677 published 0.1.69 from 55958f7. All 14
   live manifests, chip headers, USB segments, partitions, OTA payloads,
   checksums, slot markers and source ZIPs passed. Published slot headroom

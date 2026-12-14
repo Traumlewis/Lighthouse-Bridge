@@ -471,6 +471,15 @@ truncated. The commissioning window stayed closed in this excerpt.
 
 ### C3 memory optimization ideas for later
 
+- Investigate reducing nested Matter polling during status writes. The
+  0.1.74 C3-Zero diagnostic build measured 6,496 bytes of stack use
+  relative to the main loop before a compact status write polled Matter.
+  At that point the remaining stack reached 6,376 bytes. A separate
+  0.1.73 run reached 712 bytes once. Its cause is still unknown.
+  Compare the same 16 entries, four reachable stations, compact and full
+  status responses and dashboard reloads. Check stack headroom, Matter
+  responsiveness, BLE reads and HTTP deadlines before adopting a change.
+  The 0.1.75 release keeps the existing polling schedule.
 - Prototype a smaller streaming OTA upload to reduce the temporary multipart
   and flash-writer buffers. Retain checksum and chip validation, the inactive
   destination slot, and boot selection only after full verification.

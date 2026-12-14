@@ -32,6 +32,18 @@ template<size_t Chunk> void check() {
   }
   assert(snapshot.capture(sourceConfigs,sourceStates,sourceQueued,sourceFound,kStations,90000));
   assert(compactSnapshot.capture(sourceConfigs,sourceStates,sourceQueued,sourceFound,kStations,90000,false));
+  StatusStationBuffer local[kStations];
+  StatusSnapshot buffered(local);
+  for (bool details : {false,true,false}) {
+    assert(buffered.capture(sourceConfigs,sourceStates,sourceQueued,sourceFound,kStations,90000,details));
+    StaticJsonDocument<64> meta;
+    meta.to<JsonObject>();
+    Sink a,b;
+    StatusWriter<Sink,Chunk> left(a), right(b);
+    assert(streamStatus(meta,buffered,left,true));
+    assert(streamStatus(meta,details ? snapshot : compactSnapshot,right,true));
+    assert(a.used==b.used && !std::memcmp(a.data,b.data,a.used));
+  }
   sourceStates[0].observedMs = 99999; // Snapshot owns the earlier coherent measurement.
   sourceStates[0].error = StationError::NoMemory;
   static_assert(sizeof(StatusSnapshot) <= 512,"small snapshot metadata");
@@ -106,6 +118,21 @@ void allocationChecks() {
     assert(allocationCalls == 1 && sparse.stations[15] && !sparse.stations[0]); }
   assert(liveBlocks == 0);
   for (unsigned i = 0; i < kStations; ++i) configs[i].id = i+1;
+  {
+    StatusStationBuffer storage[kStations];
+    StatusSnapshot local(storage,memory);
+    failAfter = allocationCalls = 0;
+    assert(local.capture(configs,states,queued,found,0,100,false));
+    assert(local.capture(configs,states,queued,found,0,100,true));
+    assert(allocationCalls == 0 && liveBlocks == 0);
+    failAfter = 4;
+    assert(!local.capture(configs,states,queued,found,16,101));
+    assert(!local.valid && liveBlocks == 0);
+    failAfter = 1000;
+    assert(local.capture(configs,states,queued,found,16,102));
+    assert(liveBlocks == 16);
+  }
+  assert(liveBlocks == 0);
   allocatedBytes = 0;
   { StatusSnapshot compact(memory);
     assert(compact.capture(configs,states,queued,found,0,100,false));
@@ -177,7 +204,7 @@ int main() {
   for (unsigned i = 0; i < kStations; ++i) {
     configs[i].id = i+1; configs[i].hueId = i+6;
     std::memset(configs[i].name,'a'+i,40);
-    std::snprintf(configs[i].mac,sizeof(configs[i].mac),"AA:BB:CC:DD:EE:%02X",i);
+    std::snprintf(configs[i].mac,sizeof(configs[i].mac),"AA:BB:CC:DD:EE:%02X",i & 0xffu);
     configs[i].bsid = 0x0012abd0 + i;
   }
   DynamicJsonDocument config(kStationJsonCapacity);
@@ -194,7 +221,7 @@ int main() {
   registry.count = 32; registry.nextEndpoint = 100;
   for (unsigned i = 0; i < registry.count; ++i) {
     registry.entries[i].hueId = i+6; registry.entries[i].endpoint = i+3;
-    std::snprintf(registry.entries[i].mac,sizeof(registry.entries[i].mac),"AA:BB:CC:DD:EE:%02X",i);
+    std::snprintf(registry.entries[i].mac,sizeof(registry.entries[i].mac),"AA:BB:CC:DD:EE:%02X",i & 0xffu);
   }
   DynamicJsonDocument mapping(kMatterRegistryJsonCapacity);
   writeMatterRegistry(mapping.to<JsonObject>(),registry);

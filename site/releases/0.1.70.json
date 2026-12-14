@@ -1,0 +1,6 @@
+{
+  "version": "0.1.70",
+  "entries": [
+    {"tag":"change","en":"Compact AES frees about 2.4–2.9 KiB of flash on ESP32, C3 and S3. C6 already uses it.","de":"Kompaktes AES spart auf ESP32, C3 und S3 rund 2,4–2,9 KiB Flash. Der C6 nutzt es bereits."}
+  ]
+}

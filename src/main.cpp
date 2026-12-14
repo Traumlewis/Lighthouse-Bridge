@@ -129,6 +129,8 @@ bool bleActive = false;
 bool dashboardTransfer = false; // Guarded by Lock, like worker scheduling.
 bool commissioningQuiet = false; // Guarded by Lock in both tasks.
 std::atomic<uint32_t> bleStackFreeMin{UINT32_MAX}; // Published by the worker after its first job.
+std::atomic<uint32_t> bleMemoryRefusals{0};
+uint32_t failuresDuringHttp = 0; // Foreground only, includes concurrent work.
 #endif
 bool portalRequested = false;
 bool alexaReady = false;
@@ -157,6 +159,7 @@ struct HttpDmaSample {
     const uint32_t after = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     const uint32_t minimum = std::min(before,std::min(after,server.minimumPacedDmaBlock()));
     const uint32_t failed = lh_rs_allocation_failures() - failures;
+    failuresDuringHttp += failed;
     const uint32_t now = millis();
     static uint32_t last[3]{};
     static const char* const names[] = {"dashboard","status_compact","status_full"};
@@ -399,6 +402,7 @@ bool accessPower(const StationConfig& config, const Target* target, int& observe
   if (free < minimumFree || largest < minimumLargest) {
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
     // Arduino Print::printf can allocate for a line this long.
+    bleMemoryRefusals.fetch_add(1, std::memory_order_relaxed);
     char sample[176];
     const uint32_t dma = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     snprintf(sample, sizeof(sample),

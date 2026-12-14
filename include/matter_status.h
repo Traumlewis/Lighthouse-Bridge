@@ -4,7 +4,13 @@ void matterStatusRoute() {
   if (!authenticated()) return;
   const bool includeDiscovery = server.arg("discovery") != "0";
   const bool details = server.arg("details") != "0";
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  StatusStationBuffer storage[kStations];
+  static_assert(sizeof(storage) <= 1920, "Bound C3 status stack usage");
+  StatusSnapshot view(storage);
+#else
   StatusSnapshot view;
+#endif
   {
     Lock lock;
     view.capture(configs,states,refreshRequested,found,includeDiscovery ? foundCount : 0,millis(),details);
@@ -17,7 +23,23 @@ void matterStatusRoute() {
                   matterDataFree(),matterDataLargest());
     fail(503,"OUT_OF_MEMORY"); return;
   }
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  StaticJsonDocument<JSON_OBJECT_SIZE(33)+256> header;
+  if (server.arg("memory") == "1") {
+    header["alloc_failures"] = lh_rs_allocation_failures();
+    header["alloc_2312"] = lh_rs_failures_2312();
+    header["alloc_dma"] = lh_rs_failures_dma();
+    header["alloc_during_http"] = failuresDuringHttp;
+    header["ble_memory_refusals"] = bleMemoryRefusals.load(std::memory_order_relaxed);
+    header["dma_largest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    header["dma_free"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    header["loop_stack_min"] = uxTaskGetStackHighWaterMark(nullptr);
+    const uint32_t worker = bleStackFreeMin.load(std::memory_order_relaxed);
+    if (worker != UINT32_MAX) header["ble_stack_min"] = worker;
+  }
+#else
   StaticJsonDocument<JSON_OBJECT_SIZE(24)+256> header;
+#endif
   header["version"] = LH_FIRMWARE_VERSION; header["alexa_protocol"] = "matter";
   header["matter_ready"] = matterReady.load() && bleWorkerAvailable.load(); header["matter_paired"] = matterPaired.load();
   header["matter_error"] = matterError.load(); header["poll_interval_ms"] = 15000;

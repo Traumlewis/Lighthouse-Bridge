@@ -23,6 +23,10 @@ extern "C" bool lh_rs_init_diagnostics() {
   });
 }
 extern "C" uint32_t lh_rs_allocation_failures() { return rsDiagnostics::failures.load(std::memory_order_relaxed); }
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+extern "C" uint32_t lh_rs_failures_2312() { return rsDiagnostics::failures2312.load(std::memory_order_relaxed); }
+extern "C" uint32_t lh_rs_failures_dma() { return rsDiagnostics::failuresDma.load(std::memory_order_relaxed); }
+#endif
 extern "C" esp_err_t __real_esp_wifi_init(const wifi_init_config_t*);
 extern "C" esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t* input) {
   if (!input) return __real_esp_wifi_init(input);

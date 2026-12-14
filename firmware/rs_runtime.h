@@ -6,6 +6,10 @@ struct RsConfig { uint32_t passcode; uint16_t discriminator, count; RsStation st
 extern "C" {
 bool lh_rs_init_diagnostics();
 uint32_t lh_rs_allocation_failures();
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+uint32_t lh_rs_failures_2312();
+uint32_t lh_rs_failures_dma();
+#endif
 void lh_rs_emit_network_diagnostics();
 bool lh_rs_begin(const RsConfig* configuration);
 int lh_rs_pump();

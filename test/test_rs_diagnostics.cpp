@@ -5,6 +5,8 @@
 #include <cstring>
 #define DRAM_ATTR
 #define IRAM_ATTR
+#define CONFIG_IDF_TARGET_ESP32C3 1
+#define MALLOC_CAP_DMA 0x8
 static const int ESP_OK=0;
 using Hook=void(*)(size_t,uint32_t,const char*);
 static Hook failureHook=nullptr;
@@ -36,6 +38,10 @@ int main() {
   timeUs=1100000;failureHook(96,0x408,nullptr);assert(reports==2);
   rsDiagnostics::lastReportMs.store(UINT32_MAX-500);timeUs=600000;
   failureHook(128,0x408,nullptr);assert(reports==3); // millis wrap
+  failureHook(2312,0x804,nullptr);
+  failureHook(2312,0x408,nullptr);
+  assert(reports==3 && rsDiagnostics::failures.load()==6);
+  assert(rsDiagnostics::failuresDma.load()==4 && rsDiagnostics::failures2312.load()==2);
   hookResult=-1;assert(!rsDiagnostics::install(consoleWrite));
   hookResult=0;consoleFails=true;assert(!rsDiagnostics::install(consoleWrite));
   puts("rs-matter SDK logging: console lock warmup, numeric-only OOM hook, throttling, wrap and registration errors passed.");

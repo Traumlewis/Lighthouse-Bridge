@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <new>
+#include <type_traits>
 
 namespace bridge {
 struct StatusDiscovery {
@@ -43,6 +44,12 @@ struct StatusAllocator {
   void* (*allocate)(size_t) = std::malloc;
   void (*release)(void*) = std::free;
 };
+// Optional request-local storage. Discovery results still use the allocator.
+struct StatusStationBuffer {
+  alignas(StatusStationDetails) unsigned char bytes[sizeof(StatusStationDetails)];
+};
+static_assert(std::is_trivially_destructible<StatusStationDetails>::value,
+              "Placement-constructed snapshots must not own resources");
 struct StatusSnapshot {
   StatusStation* stations[kStations]{};
   StatusDiscovery* found[kStations]{};
@@ -51,19 +58,23 @@ struct StatusSnapshot {
   bool scanning = false, foundTruncated = false, maintenance = false;
   bool valid = true, details = true;
   StatusAllocator allocator;
-  explicit StatusSnapshot(StatusAllocator memory = {}) : allocator(memory) {}
+  StatusStationBuffer* const local;
+  explicit StatusSnapshot(StatusAllocator memory = {}) : allocator(memory), local(nullptr) {}
+  explicit StatusSnapshot(StatusStationBuffer (&storage)[kStations], StatusAllocator memory = {})
+    : allocator(memory), local(storage) {}
   StatusSnapshot(const StatusSnapshot&) = delete;
   StatusSnapshot& operator=(const StatusSnapshot&) = delete;
   ~StatusSnapshot() { clear(); }
   void clear() {
     for (unsigned i = 0; i < kStations; ++i) {
-      allocator.release(stations[i]); allocator.release(found[i]);
+      if (!local) allocator.release(stations[i]);
+      allocator.release(found[i]);
       stations[i] = nullptr; found[i] = nullptr;
     }
     foundCount = 0; valid = false;
   }
-  template<class T, class... Args> T* make(const Args&... args) {
-    void* storage = allocator.allocate(sizeof(T));
+  template<class T, class... Args> T* makeStation(unsigned i, const Args&... args) {
+    void* storage = local ? local[i].bytes : allocator.allocate(sizeof(T));
     return storage ? new(storage) T(args...) : nullptr;
   }
   // Caller holds the state lock. No IO or borrowed mutable strings.
@@ -75,14 +86,14 @@ struct StatusSnapshot {
     now = uptime; foundCount = count; details = includeDetails;
     for (unsigned i = 0; i < kStations; ++i) {
       if (configs[i].id) {
-        if (details) stations[i] = make<StatusStationDetails>(configs[i],states[i],queued[i],now);
-        else stations[i] = make<StatusStation>(configs[i],states[i],now);
+        if (details) stations[i] = makeStation<StatusStationDetails>(i,configs[i],states[i],queued[i],now);
+        else stations[i] = makeStation<StatusStation>(i,configs[i],states[i],now);
         if (!stations[i]) { clear(); return false; }
       }
       if (i < count) {
-        found[i] = make<StatusDiscovery>();
-        if (!found[i]) { clear(); return false; }
-        *found[i] = discovered[i];
+        void* storage = allocator.allocate(sizeof(StatusDiscovery));
+        if (!storage) { clear(); return false; }
+        found[i] = new(storage) StatusDiscovery(discovered[i]);
       }
     }
     valid = true; return true;

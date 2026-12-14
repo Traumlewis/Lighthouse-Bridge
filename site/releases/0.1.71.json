@@ -1,0 +1,7 @@
+{
+  "version": "0.1.71",
+  "entries": [
+    {"tag":"change","en":"C3 status requests use less heap memory. Optional diagnostics track memory pressure.","de":"Statusabfragen auf dem C3 benötigen weniger Heap-Speicher. Optionale Diagnosewerte zeigen Speicherengpässe an."},
+    {"tag":"change","en":"Compact AES saves flash on ESP32, C3 and S3. C6 already uses it.","de":"Kompaktes AES spart Flash auf ESP32, C3 und S3. Der C6 nutzt es bereits."}
+  ]
+}
