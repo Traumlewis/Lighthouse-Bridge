@@ -1,9 +1,11 @@
 # WebFlasher
 
 Open the [Lighthouse Bridge WebFlasher](https://traumlewis.github.io/Lighthouse-Bridge/)
-in Chrome or Edge on a computer. It offers the same rs-matter firmware for nine
-board profiles. Select the exact board before installing or downloading a
-firmware package. Leave **Erase device** unchecked to keep settings.
+in Chrome or Edge on a computer. It offers the same rs-matter firmware for 14
+board profiles. **Detect ESP** identifies the chip family over USB and briefly
+restarts the ESP. The board picker then shows profiles for that chip family.
+If several match, select your exact model, then choose **Install on ESP**.
+Leave **Erase device** unchecked to keep settings.
 
 On the Waveshare ESP32-C3-Zero or ESP32-S3-Zero, hold BOOT and press RESET
 while connected over USB to enter download mode. The S3-Zero profile is for

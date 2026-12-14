@@ -199,6 +199,15 @@ change. Keep current facts. User instructions win.
   picker only on sign-in, directly right of the status and without an
   arrow. Align both header controls to the right on sign-in and in the
   dashboard.
+  In Password and Username, offer explicit opt-in to a remembered browser
+  before the username checkbox. Keep one remembered personal session with
+  a 30-day browser cookie and persist only its token digest in the web-auth
+  record. Revoke the old token on sign-out or credential changes. Detect
+  reconnection using the new boot ID even when the session remains valid.
+  The local browser suite verified remembered sign-in across a simulated
+  restart. C3 and C6 SuperMini packages fit the existing OTA slots.
+  Release these changes as 0.1.68. All 14 local builds and source ZIPs
+  passed packaging, with 19,984–111,072 bytes free per app slot.
   Keep the sign-in submit button beside the password input at desktop and
   mobile widths, with the ➜ (U+279C) glyph and a translated accessible name.
   The OTA picker styles the native file input with translated empty-state
@@ -483,6 +492,18 @@ change. Keep current facts. User instructions win.
   real stations were reachable again within the 25-second uptime sample.
 - `tools/build_pages.py` assembles a clean site with the supported boards and the
   vendored ESP Web Tools bundle. The project root is the main WebFlasher.
+  WebFlasher chip detection uses the existing ESP Web Tools serial loader.
+  Theme the ESP Web Tools popups with the WebFlasher palette through
+  their dialog host's Material color variables.
+  Expose its detector in the assembled site after verifying the vendored
+  source. Automatically select the detected chip family and filter the
+  board picker to that family. Select a unique profile or retain a matching
+  explicit choice. Require the exact model when multiple profiles remain.
+  Report unsupported chips and keep installation disabled. Keep the consent
+  gate. Detection reads the chip identity without a stub or firmware write
+  and releases the USB port.
+  Local Chromium tests cover C6 detection from simulated ROM replies,
+  refusal of the wrong chip family, consent and translated layout.
   Retire the old installer URLs. The default classic manifest is
   `manifest.json`; board-specific manifests keep their separate names.
   The main-branch workflow builds, checks and deploys Pages. Verify live

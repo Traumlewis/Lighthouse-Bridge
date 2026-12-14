@@ -27,6 +27,7 @@
   let identifyId = 0;
   let signedIn = true;
   let username = '';
+  let rememberSession = false;
   let apiKey = '000000000000000000000001';
   const resetKey = '000000000000000000000099';
   const pins = [25, 26, 27, 32, 33];
@@ -118,7 +119,8 @@
       switch (url.pathname) {
         case '/api/account':
           return response({...network, room_name:roomName, password_required:false,
-            username, username_enabled:Boolean(username), api_key:apiKey, setup_ssid:setupSsid()});
+            username, username_enabled:Boolean(username), remember_session:rememberSession,
+            api_key:apiKey, setup_ssid:setupSsid()});
         case '/api/status':
           return response(status());
         case '/api/matter': {
@@ -173,9 +175,11 @@
           return response({api_key:apiKey});
         case '/api/username':
           username = data.username_enabled ? data.username : '';
+          rememberSession = Boolean(data.remember_session);
           return response({saved:true});
         case '/api/logout':
           signedIn = false;
+          rememberSession = false;
           pairingUntil = 0;
           return response({ok:true});
         case '/api/password':

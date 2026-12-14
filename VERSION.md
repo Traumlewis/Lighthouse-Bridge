@@ -1,5 +1,12 @@
 # Version history
 
+## Remembered sign-in and ESP detection — LH-Bridge 0.1.68
+
+- Add an option under **Password and Username** to keep this browser
+  signed in across bridge restarts.
+- Detect the ESP chip family over USB and show its matching board profiles.
+- Match the ESP Web Tools installer dialog to the WebFlasher's colors.
+
 ## Configuration backups — LH-Bridge 0.1.67
 
 - Export or restore station assignments, device and room names, and GPIO

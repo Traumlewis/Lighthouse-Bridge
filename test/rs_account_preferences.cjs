@@ -4,21 +4,22 @@ const header=fs.readFileSync('.pio/rs-matter-sketch/RsMatter/web_ui_gzip.h','utf
 const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(',').map(Number))).toString();
 (async()=>{const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});try{
 for(const lang of ['en','de']){const context=await browser.newContext({viewport:{width:390,height:1100},isMobile:true,hasTouch:true});const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-let signed=false,bootstrap=true,enabled=false,name='',key='111111111111111111111111',password='bootstrap key',failName=false,failKey=false;const calls=[];
+let signed=false,bootstrap=true,enabled=false,remembered=false,bootId='initial',name='',key='111111111111111111111111',password='bootstrap key',failName=false,failKey=false;const calls=[];
 const stations=[1,2].map(id=>({id,name:'Alexa name '+id,mac:'02:00:00:00:00:0'+id,configured:true,off_state:'sleep',observed:'sleep',observed_raw:0,observed_ms:89000,reachable:true,command_status:'none'}));
-const status={version:'0.1.67',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,uptime_ms:90000,stations,discovered:[{name:'Previous result',mac:'02:00:00:00:10:03',rssi:-55}]};
+const status={version:'0.1.68',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,uptime_ms:90000,stations,discovered:[{name:'Previous result',mac:'02:00:00:00:10:03',rssi:-55}]};
 await page.route('http://bridge.test/**',async route=>{const r=route.request(),url=new URL(r.url()),p=url.pathname,body=r.method()==='POST'?r.postDataJSON():null;const discovery=url.searchParams.get('discovery'),details=url.searchParams.get('details');calls.push({p,method:r.method(),body,discovery,details});if(p==='/')return route.fulfill({contentType:'text/html',body:html});
 if(p==='/api/login'&&r.method()==='GET')return route.fulfill({json:{username_enabled:!bootstrap&&enabled,password_set:!bootstrap}});
 if(p==='/api/login'){if(body.password!==password||(!bootstrap&&enabled&&body.username!==name))return route.fulfill({status:401,json:{error:'LOGIN_FAILED'}});signed=true;return route.fulfill({json:{password_required:bootstrap}});}
 if(!signed)return route.fulfill({status:401,json:{error:'LOGIN_REQUIRED'}});
-if(p==='/api/account')return route.fulfill({json:{password_required:bootstrap,api_key:bootstrap?undefined:key,alexa_protocol:'matter',matter_ready:true,username_enabled:enabled,username:name}});
+if(p==='/api/account')return route.fulfill({json:{password_required:bootstrap,api_key:bootstrap?undefined:key,alexa_protocol:'matter',matter_ready:true,username_enabled:enabled,username:name,remember_session:remembered,boot_id:bootId}});
 if(p==='/api/password'){password=body.password;bootstrap=false;return route.fulfill({json:{saved:true}});}
 if(p==='/api/status')return route.fulfill({json:discovery==='0'?{...status,discovered:[]}:status});
-if(p==='/api/username'){if(failName)return route.fulfill({status:500,json:{error:'SAVE_FAILED'}});enabled=body.username_enabled;name=enabled?body.username:'';return route.fulfill({json:{saved:true}});}
+if(p==='/api/username'){if(failName)return route.fulfill({status:500,json:{error:'SAVE_FAILED'}});enabled=body.username_enabled;name=enabled?body.username:'';remembered=body.remember_session;return route.fulfill({json:{saved:true}});}
+if(p==='/api/maintenance'){bootId='restarted';signed=remembered;return route.fulfill({status:202,json:{restarting:true}});}
 if(p==='/api/key'){assert.deepEqual(body,{confirm:true});if(failKey)return route.fulfill({status:500,json:{error:'SAVE_FAILED'}});key='222222222222222222222222';return route.fulfill({json:{api_key:key}});}
 if(p==='/api/scan'){status.discovered=[{name:'Discovered A',mac:'02:00:00:00:10:01',rssi:-50},{name:'Discovered B',mac:'02:00:00:00:10:02',rssi:-60}];status.scan_finished_ms=90001;return route.fulfill({status:202,json:{accepted:true}});}
 if(p==='/api/config'){body.stations.forEach((s,i)=>Object.assign(stations[i],s));return route.fulfill({json:{saved:true,stations:body.stations}});}
-if(p==='/api/logout'){signed=false;return route.fulfill({json:{logged_out:true}});}
+if(p==='/api/logout'){signed=false;remembered=false;return route.fulfill({json:{logged_out:true}});}
 if(['/api/refresh','/api/power'].includes(p))return route.fulfill({status:202,json:{accepted:true}});
 return route.fulfill({status:404,json:{error:'NOT_FOUND'}});});
 await page.goto('http://bridge.test/?lang='+lang);await page.locator('#login-panel').waitFor({state:'visible'});await page.locator('#login-help').waitFor({state:'visible'});assert.match(await page.locator('#login-help').textContent(),lang==='en'?/API key/:/API-Schlüssel/);await page.waitForFunction(()=>!loggedIn);assert.equal(await page.locator('#login-username-label').isHidden(),true);assert.equal((await page.locator('#login-panel').innerText()).includes('admin'),false);
@@ -54,6 +55,15 @@ for (const [selector,station] of [['#sleep-1',1],['#all-sleep','all']]) {
 }
 await page.locator('#username-form').evaluate(n=>n.closest('details').open=true);await page.locator('#username-enabled').check();await page.locator('#web-username').fill('owner.name');failName=true;await page.locator('#username-form button').click();await page.waitForFunction(()=>!document.querySelector('#username-form button').disabled);assert.equal(enabled,false);failName=false;await page.locator('#username-form button').click();await page.waitForFunction(()=>account?.username_enabled===true);assert.equal(name,'owner.name');
 await page.locator('#web-username').fill('new_owner');await page.locator('#username-form button').click();await page.waitForFunction(()=>account?.username==='new_owner');
+assert.equal(await page.locator('#username-form').locator('input[type=checkbox]').first().getAttribute('id'),'remember-session');
+await page.locator('#remember-session').check();
+await page.locator('#username-form button').click();
+await page.waitForFunction(()=>account?.remember_session===true);
+await page.locator('#danger-settings summary').click();
+page.once('dialog',dialog=>dialog.accept());
+await Promise.all([page.waitForNavigation(),page.locator('#bridge-restart').click()]);
+await page.waitForFunction(()=>loggedIn&&account?.boot_id==='restarted');
+assert.equal(await page.locator('#remember-session').isChecked(),true);
 await page.locator('#logout').click();await page.locator('#login-username-label').waitFor({state:'visible'});assert.equal(await page.locator('#login-help').isHidden(),true);assert.equal(await page.locator('#web-username').inputValue(),'');await page.locator('#login-username').fill('wrong');await page.locator('#login-password').fill(password);await page.locator('#login-form button').click();assert.equal(signed,false);
 await page.locator('#login-username').fill(name);await page.locator('#login-form button').click();await page.waitForFunction(()=>loggedIn&&current);await page.locator('#username-form').evaluate(n=>n.closest('details').open=true);await page.locator('#username-enabled').uncheck();await page.locator('#username-form button').click();await page.waitForFunction(()=>account?.username_enabled===false);assert.equal(name,'');
 await page.locator('#rotate-key').evaluate(n=>n.closest('details').open=true);page.once('dialog',d=>d.dismiss());await page.locator('#rotate-key').tap();assert.equal(calls.filter(c=>c.p==='/api/key').length,0);failKey=true;page.once('dialog',d=>d.accept());await page.locator('#rotate-key').tap();await page.waitForFunction(()=>!document.querySelector('#rotate-key').disabled);assert.equal(key,'111111111111111111111111');failKey=false;page.once('dialog',d=>d.accept());await page.locator('#rotate-key').tap();await page.waitForFunction(()=>document.querySelector('#api-key').textContent==='222222222222222222222222');assert.equal(password,'own test password');

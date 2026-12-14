@@ -111,12 +111,12 @@ String otaToken, otaOwner, otaError;
 uint32_t otaPreparedAt = 0, restartAt = 0;
 bool restartPending = false;
 String accessKey, apName, hostname;
-String webSalt, webHash;
+String webSalt, webHash, rememberedSessionHash, webBootId;
 bool usingLocalWifi() {
   return localWifiMode;
 }
 IPAddress bridgeAddress() { return usingLocalWifi() ? WiFi.softAPIP() : WiFi.localIP(); }
-struct WebSession { String token; uint32_t seen = 0; bool bootstrap = false; };
+struct WebSession { String token; uint32_t seen = 0; bool bootstrap = false, remembered = false; };
 WebSession sessions[4];
 unsigned loginFailures = 0;
 uint32_t loginBlockedAt = 0;
@@ -214,6 +214,29 @@ void fail(int code, const char* message) {
   doc["error"] = message;
   sendJson(code, doc);
 }
+String sessionHash(const String& token) {
+  if (token.length()!=48) return "";
+  mbedtls_sha256_context context;
+  uint8_t digest[32];
+  mbedtls_sha256_init(&context);
+  const bool hashed = LH_SHA_START(&context,0)==0 &&
+    LH_SHA_UPDATE(&context,reinterpret_cast<const uint8_t*>(token.c_str()),token.length())==0 &&
+    LH_SHA_FINISH(&context,digest)==0;
+  mbedtls_sha256_free(&context);
+  if (!hashed) return "";
+  char hex[65]{};
+  for (unsigned i=0;i<sizeof digest;++i) snprintf(hex+2*i,3,"%02x",digest[i]);
+  return hex;
+}
+unsigned storeWebSession(const String& token,bool bootstrap,bool remembered) {
+  unsigned selected=0;
+  for (unsigned i=0;i<4;++i) {
+    if (!sessions[i].token.length()) { selected=i; break; }
+    if (millis()-sessions[i].seen>millis()-sessions[selected].seen) selected=i;
+  }
+  sessions[selected]={token,millis(),bootstrap,remembered};
+  return selected;
+}
 int sessionIndex() {
   const String cookies = server.header("Cookie");
   int position = 0;
@@ -229,22 +252,18 @@ int sessionIndex() {
           sessions[i].seen = millis(); return i;
         }
       }
+      if (webHash.length() && rememberedSessionHash.length() && equalSecret(rememberedSessionHash,sessionHash(token)))
+        return storeWebSession(token,false,true);
     }
     position = end + 1;
   }
   return -1;
 }
-void issueSession(bool bootstrap) {
-  unsigned selected = 0;
-  for (unsigned i = 0; i < 4; ++i) {
-    if (!sessions[i].token.length()) { selected = i; break; }
-    if (millis() - sessions[i].seen > millis() - sessions[selected].seen) selected = i;
-  }
-  sessions[selected].token = randomHex(24);
-  sessions[selected].seen = millis();
-  sessions[selected].bootstrap = bootstrap;
-  server.sendHeader("Set-Cookie", "LHSESSION=" + sessions[selected].token +
-                    "; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200");
+void issueSession(bool bootstrap, const String& token, bool remembered=false) {
+  storeWebSession(token,bootstrap,remembered);
+  server.sendHeader("Set-Cookie", "LHSESSION=" + token +
+    (remembered ? "; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000" :
+                  "; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200"));
 }
 bool authenticated(bool adminOnly = false, bool allowBootstrap = false) {
   const int index = sessionIndex();
@@ -945,6 +964,28 @@ struct DashboardTransfer {
 };
 #endif
 
+bool saveWebAccount(const String& salt,const String& hash,bool enabled,
+                    const String& username,const String& remembered) {
+  StaticJsonDocument<512> doc;
+  doc["salt"]=salt;doc["hash"]=hash;
+  doc["username_enabled"]=enabled;doc["username"]=username;
+  if (remembered.length()) doc["remembered_session_hash"]=remembered;
+  String record;
+  return makeJsonRecord(record,doc) && prefs.putString("web_auth",record)==record.length();
+}
+bool replaceWebSession(const String& salt,const String& hash,bool enabled,
+                       const String& name,bool remember) {
+  const String token=randomHex(24);
+  const String digest=remember ? sessionHash(token) : String();
+  if (token.length()!=48 || (remember && !digest.length()) || !saveWebAccount(salt,hash,enabled,name,digest))
+    return false;
+  webSalt=salt;webHash=hash;webUsernameEnabled=enabled;webUsername=name;
+  rememberedSessionHash=digest;
+  for (auto& session : sessions) session.token="";
+  issueSession(false,token,remember);
+  return true;
+}
+
 void configureRoutes() {
   const char* headers[] = {"X-API-Key", "Origin", "Content-Type", "Cookie", "X-OTA-Token", "If-None-Match"};
   server.collectHeaders(headers, sizeof(headers) / sizeof(*headers));
@@ -1020,14 +1061,10 @@ void configureRoutes() {
     if (!readBody(doc)) return;
     bool enabled; const char* name;
     if (!parseWebUsername(doc.as<JsonVariantConst>(),enabled,name)) { fail(400,"USERNAME_INVALID"); return; }
-    const String nextName = name;
-    doc.clear(); doc["salt"] = webSalt; doc["hash"] = webHash;
-    doc["username_enabled"] = enabled; doc["username"] = nextName;
-    String record;
-    if (!makeJsonRecord(record,doc) || prefs.putString("web_auth",record) != record.length()) { fail(500,"SAVE_FAILED"); return; }
-    webUsernameEnabled = enabled; webUsername = nextName;
-    for (auto& session : sessions) session.token = "";
-    issueSession(false);
+    if (doc.containsKey("remember_session") && !doc["remember_session"].is<bool>()) { fail(400,"JSON_INVALID"); return; }
+    const int session=sessionIndex();
+    const bool remember=doc["remember_session"] | (session>=0 && sessions[session].remembered);
+    if (!replaceWebSession(webSalt,webHash,enabled,String(name),remember)) { fail(500,"SAVE_FAILED"); return; }
     doc.clear(); doc["saved"] = true; sendJson(200,doc);
   });
   server.on("/api/key", HTTP_POST, [] {
@@ -1067,7 +1104,9 @@ void configureRoutes() {
       fail(401, "LOGIN_FAILED"); return;
     }
     loginFailures = 0;
-    issueSession(bootstrap);
+    const String token=randomHex(24);
+    if (token.length()!=48) { fail(503,"OUT_OF_MEMORY"); return; }
+    issueSession(bootstrap,token);
     doc.clear(); doc["password_required"] = bootstrap; sendJson(200, doc);
   });
   server.on("/api/buttons", HTTP_GET, [] {
@@ -1111,6 +1150,9 @@ void configureRoutes() {
     doc["device_name"] = customDeviceName;
     doc["username_enabled"] = webUsernameEnabled;
     doc["username"] = webUsername;
+    const int session=sessionIndex();
+    doc["remember_session"] = session>=0 && sessions[session].remembered;
+    doc["boot_id"] = webBootId;
     doc["network_mode"] = usingLocalWifi() ? "local" : "home";
     if (webHash.length()) {
       doc["api_key"] = accessKey;
@@ -1128,18 +1170,19 @@ void configureRoutes() {
     if (equalSecret(password, accessKey)) { fail(400, "PASSWORD_MUST_DIFFER"); return; }
     const String salt = randomHex(16), hash = passwordHash(password, salt);
     if (hash.length() != 64) { fail(500, "PASSWORD_HASH_FAILED"); return; }
-    doc.clear(); doc["salt"] = salt; doc["hash"] = hash;
-    doc["username_enabled"] = webUsernameEnabled; doc["username"] = webUsername;
-    String record;
-    if (!makeJsonRecord(record,doc) || prefs.putString("web_auth", record) != record.length()) { fail(500, "SAVE_FAILED"); return; }
-    webSalt = salt; webHash = hash;
-    for (auto& session : sessions) session.token = "";
-    issueSession(false);
+    const int session=sessionIndex();
+    const bool remember=session>=0 && sessions[session].remembered;
+    if (!replaceWebSession(salt,hash,webUsernameEnabled,webUsername,remember)) { fail(500,"SAVE_FAILED"); return; }
     doc.clear(); doc["saved"] = true; sendJson(200, doc);
   });
   server.on("/api/logout", HTTP_POST, [] {
     if (!authenticated(true, true) || !sameOriginJson()) return;
-    const int index = sessionIndex(); if (index >= 0) sessions[index].token = "";
+    const int index=sessionIndex();
+    if (index>=0 && sessions[index].remembered) {
+      if (!saveWebAccount(webSalt,webHash,webUsernameEnabled,webUsername,"")) { fail(500,"SAVE_FAILED"); return; }
+      rememberedSessionHash="";
+    }
+    if (index>=0) sessions[index].token="";
     server.sendHeader("Set-Cookie", "LHSESSION=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
     StaticJsonDocument<64> doc; doc["logged_out"] = true; sendJson(200, doc);
   });
@@ -1277,7 +1320,7 @@ void processSerial() {
       if (!overflow && strcmp(line, "LH_WIFI_INFO") == 0) emitWifiInfo();
       if (!overflow && strcmp(line, "LH_MATTER_INFO") == 0) emitMatterInfo();
       if (!overflow && strcmp(line, "LH_RESET_WEB_PASSWORD") == 0) {
-        prefs.remove("web_auth"); webSalt = ""; webHash = "";
+        prefs.remove("web_auth"); webSalt = ""; webHash = ""; rememberedSessionHash = "";
         webUsernameEnabled = false; webUsername = "";
         for (auto& session : sessions) session.token = "";
         Serial.println("LH_PASSWORD_RESET");
@@ -1432,6 +1475,7 @@ void setup() {
       Serial.println("NVS_KEY_SAVE_FAILED"); while (true) delay(1000);
     }
   }
+  webBootId=randomHex(8);
   const String authentication = prefs.getString("web_auth", "");
   if (authentication.length()) {
     StaticJsonDocument<512> doc;
@@ -1439,7 +1483,9 @@ void setup() {
       webSalt = doc["salt"].as<String>(); webHash = doc["hash"].as<String>();
       webUsernameEnabled = doc["username_enabled"].as<bool>();
       webUsername = storedWebUsername(doc.as<JsonVariantConst>());
-      if (webSalt.length() != 32 || webHash.length() != 64) { webSalt = ""; webHash = ""; }
+      rememberedSessionHash=doc["remembered_session_hash"].as<String>();
+      if (rememberedSessionHash.length()!=64) rememberedSessionHash="";
+      if (webSalt.length() != 32 || webHash.length() != 64) { webSalt = ""; webHash = ""; rememberedSessionHash=""; }
     }
   }
   // NetworkInterface::macAddress can return zeros before its netif exists.

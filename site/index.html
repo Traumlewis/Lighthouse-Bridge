@@ -7,8 +7,8 @@
   <meta name="description" content="Install Lighthouse Bridge for compatible Valve Lighthouse V2 base stations using the USB WebFlasher.">
   <title>Lighthouse Bridge · WebFlasher</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=webflasher-6">
-  <script type="module" src="flasher.js?v=webflasher-9"></script>
+  <link rel="stylesheet" href="style.css?v=webflasher-8">
+  <script type="module" src="flasher.js?v=webflasher-11"></script>
 </head>
 <body>
 <main>
@@ -66,11 +66,15 @@
         <input id="matter-confirm" type="checkbox">
         <span data-i18n="rs_matter_confirmation">I selected my board and will leave “Erase device” unchecked.</span>
       </label>
-      <esp-web-install-button id="matter-installer" manifest="manifest.json" hidden>
-        <button slot="activate" id="matter-install" disabled data-i18n="rs_matter_install">Install Lighthouse Bridge</button>
-        <span slot="unsupported" data-i18n="unsupported"></span>
-        <span slot="not-allowed" data-i18n="not_allowed"></span>
-      </esp-web-install-button>
+      <div class="actions install-actions">
+        <button id="detect-esp" class="secondary" type="button" disabled data-i18n="detect_esp">Detect ESP</button>
+        <esp-web-install-button id="matter-installer" manifest="manifest.json" hidden>
+          <button slot="activate" id="matter-install" disabled data-i18n="rs_matter_install">Install on ESP</button>
+          <span slot="unsupported" data-i18n="unsupported"></span>
+          <span slot="not-allowed" data-i18n="not_allowed"></span>
+        </esp-web-install-button>
+      </div>
+      <p class="hint" id="detect-status" role="status" hidden></p>
       <p id="matter-load" class="hint" role="status"></p>
       <p id="matter-module-error" class="error" hidden data-i18n="module_error"></p>
 

@@ -2,6 +2,28 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
 (async()=>{const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});try{
  for(const lang of ['en','de']) {
  const page=await browser.newPage({viewport:{width:390,height:1000}}),errors=[];let unsafe=false;page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>{
+  const commands=[];
+  window.detectUsb={commands,closed:0};
+  window.detectMagic=752910447;
+  const port={
+   getInfo:()=>({usbVendorId:0x303a,usbProductId:0x1001}),
+   async setSignals(){},
+   async open(){
+    let input;
+    this.readable=new ReadableStream({start(controller){input=controller;}});
+    this.writable=new WritableStream({write(packet){
+     const command=packet[2];
+     commands.push(command);
+     const reply=Uint8Array.of(0xc0,1,command,2,0,0,0,0,0,0,0,0xc0);
+     if(command===10)new DataView(reply.buffer).setUint32(5,window.detectMagic,true);
+     for(let i=0;i<(command===8?8:1);i++)input.enqueue(reply);
+    }});
+   },
+   async close(){this.readable=null;this.writable=null;window.detectUsb.closed++;}
+  };
+  Object.defineProperty(navigator,'serial',{value:{requestPort:async()=>port}});
+ });
  const root=path.resolve('_site');await page.route('https://flasher.test/Lighthouse-Bridge/**',route=>{
  const relative=new URL(route.request().url()).pathname.slice('/Lighthouse-Bridge/'.length),file=path.join(root,relative||'index.html');
  if(!file.startsWith(root+path.sep)||!fs.existsSync(file))return route.fulfill({status:404});
@@ -24,6 +46,10 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
    const badge=await version.boundingBox();
    assert.equal(badge.x+badge.width,heading.x+heading.width);
    assert.equal(badge.y,heading.y);
+   const detect=await page.locator('#detect-esp').boundingBox();
+   const install=await page.locator('#matter-install').boundingBox();
+   assert.ok(detect.x+detect.width<=install.x);
+   assert.equal(detect.y,install.y);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  }
  await page.setViewportSize({width:390,height:1000});
@@ -47,6 +73,34 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
   assert.equal(await page.locator('#matter-install').isDisabled(),true);
   assert.equal(await page.locator('#matter-ota').isHidden(),true);
  }
+ unsafe=false;
+ await page.locator('#rs-board').selectOption('esp32');
+ await page.waitForFunction(()=>!document.querySelector('#matter-download').hidden);
+ const detect=page.locator('#detect-esp'),install=page.locator('#matter-install');
+ await page.locator('#matter-confirm').check();
+ await detect.click();
+ await page.waitForFunction(()=>document.querySelector('#detect-status').textContent.includes('ESP32-C6'));
+ assert.deepEqual(await page.evaluate(()=>window.detectUsb),{commands:[8,10],closed:1});
+ assert.equal(await page.locator('#rs-board').inputValue(),'');
+ assert.equal(await page.locator('#matter-confirm').isChecked(),false);
+ assert.deepEqual(await page.locator('#rs-board option:not(:disabled)').evaluateAll(options=>options.map(option=>option.value)),
+  ['c6-devkitc-1','xiao-c6','c6-zero','waveshare-c6-dev-kit','c6-supermini']);
+ assert.equal(await install.isDisabled(),true);
+ await page.locator('#rs-board').selectOption('c6-supermini');
+ await page.waitForFunction(()=>!document.querySelector('#matter-download').hidden);
+ await page.locator('#matter-confirm').check();
+ assert.equal(await install.isEnabled(),true);
+ await detect.click();
+ await page.waitForFunction(()=>window.detectUsb.closed===2&&!document.querySelector('#detect-esp').disabled);
+ assert.equal(await page.locator('#rs-board').inputValue(),'c6-supermini');
+ assert.equal(await page.locator('#matter-confirm').isChecked(),false);
+ await page.evaluate(()=>{window.detectMagic=1990;});
+ await detect.click();
+ await page.waitForFunction(()=>document.querySelector('#detect-status').textContent.includes('ESP32-S2'));
+ assert.match(await page.locator('#detect-status').textContent(),lang==='en'?/not currently supported/:/derzeit nicht unterstützt/);
+ assert.equal(await page.locator('#rs-board').isDisabled(),true);
+ assert.equal(await install.isDisabled(),true);
+ assert.equal(await page.locator('#matter-download').isHidden(),true);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);await page.close();
  }console.log('WebFlasher board selection passed: 14 manifests/downloads, consent reset, wrong offset, chip and board rejected, EN/DE mobile.');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1);});

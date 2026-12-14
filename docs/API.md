@@ -165,7 +165,10 @@ disabled by default; malformed saved configuration disables both.
   setup. API-key header authentication does not grant access to this endpoint.
 - `POST /api/logout`, body `{}`: removes the web session. The cookie is HttpOnly,
   SameSite=Strict and has a 12-hour lifetime; server sessions also have a 12-hour
-  inactivity limit. Reboot discards all sessions.
+  inactivity limit for ordinary sessions. Ordinary sessions end on reboot.
+  A remembered browser receives a cookie with a 30-day lifetime. The bridge
+  stores its token digest across reboots and removes it when that session
+  signs out.
 
 The dashboard hides detailed errors, background-read phases, last-command history
 and measurement ages by default. Measured badges, unavailable/first-read status
@@ -187,6 +190,7 @@ These options apply to the personal web login.
   behavior. Bootstrap login needs no name.
 - Personal-session `GET /api/account` additionally returns `username_enabled` and
   `username` (empty when disabled). It still never returns the password/hash/salt.
+  `remember_session` describes the requesting session and `boot_id` changes on restart.
 - Personal-session `POST /api/username`, body
   `{"username_enabled":true,"username":"owner"}`, enables or changes the login
   name. Allowed names have 1–32 ASCII letters, digits, dots, hyphens or underscores.
@@ -194,6 +198,8 @@ These options apply to the personal web login.
   invalid input returns `400 USERNAME_INVALID`. The salt/hash/name/settings are
   persisted as one record before live state changes. Other sessions are invalidated;
   the caller gets a replacement cookie. Password updates preserve these settings.
+  An optional boolean `remember_session` enables or disables persistence for
+  the caller's replacement session. The bridge remembers one browser at a time.
 - Personal-session `POST /api/key`, body `{"confirm":true}`, generates and returns
   a new 24-hex `api_key`. Missing/false confirmation returns `400 KEY_CONFIRM_REQUIRED`.
   Old integration keys immediately stop authenticating. The new key is also the

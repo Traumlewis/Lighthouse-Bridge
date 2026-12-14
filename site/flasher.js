@@ -1,4 +1,4 @@
-import { translations } from './translations.js?v=webflasher-9';
+import { translations } from './translations.js?v=webflasher-11';
 import { boardFamilies, validRsMatterParts } from './flash-layout.mjs?v=c6';
 import { watchDeviceInfo, parseDeviceInfo } from './serial-info.mjs?v=local-mode-0.1.15';
 import { parseMatterInfo } from './matter-info.mjs?v=0.1.29';
@@ -10,6 +10,10 @@ const supported = value => value === 'en' || value === 'de';
 const languageKey = 'lighthouse-bridge.language';
 let language = 'en', ready = false, version = '', loadState = 'checking';
 let connection = null, starting = false, info = null, deviceInfo = null, usbState = 'usb_idle', timeout;
+let detectedFamily='', detectState='', boardChosen=false;
+const boardPrompt=new Option('', '');
+boardPrompt.disabled=true;
+boardPrompt.hidden=true;
 const text = key => translations[language][key];
 
 function render() {
@@ -17,8 +21,13 @@ function render() {
   $('firmware-version').textContent = version ? 'LH-Bridge ' + version : '';
   $('matter-load').textContent = text(loadState);
   $('matter-load').classList.toggle('error', loadState === 'unavailable');
-  $('matter-install').disabled = !ready || !$('matter-confirm').checked || Boolean(connection) || starting;
-  $('rs-board').disabled=Boolean(connection)||starting;
+  const wrongFamily=detectedFamily&&detectedFamily!==boardFamilies[selectedBoard];
+  $('matter-install').disabled = !ready || !$('matter-confirm').checked || Boolean(connection) || starting || Boolean(wrongFamily);
+  $('detect-esp').disabled = !navigator.serial || !window.isSecureContext || Boolean(connection) || starting;
+  $('detect-status').hidden=!detectState;
+  $('detect-status').textContent=detectState ? text(detectState).replace('{chip}',detectedFamily) : '';
+  boardPrompt.textContent=text(detectState==='detect_unsupported'?'detect_unsupported':'detect_board_prompt').replace('{chip}',detectedFamily);
+  $('rs-board').disabled=Boolean(connection)||starting||detectState==='detect_unsupported';
   $('matter-read').disabled = Boolean(connection) || starting;
   $('matter-stop').hidden = !connection;
   const usbText = {usb_idle:'matter_usb_idle',usb_wait:'matter_usb_wait',usb_timeout:'matter_usb_timeout'};
@@ -74,6 +83,7 @@ $('matter-confirm').addEventListener('change',render);
 
 async function check() {
   const epoch=++checkEpoch,board=selectedBoard;ready=false;version='';loadState='checking';$('matter-download').hidden=true;$('matter-ota').hidden=true;render();
+  if(!board){loadState=detectState==='detect_unsupported'?'detect_empty':'detect_choose';render();return;}
   try {
     const response = await fetch(boardManifest(),{cache:'no-store'});
     if (!response.ok) throw new Error();
@@ -98,8 +108,51 @@ async function check() {
 import('./vendor/install-button.js').then(() => customElements.whenDefined('esp-web-install-button')).then(() => {
   $('matter-installer').hidden = false;
 }).catch(() => { $('matter-module-error').hidden = false; });
-$('rs-board').addEventListener('change',()=>{selectedBoard=$('rs-board').value;$('matter-confirm').checked=false;check();});
+$('rs-board').addEventListener('change',()=>{selectedBoard=$('rs-board').value;boardChosen=true;$('matter-confirm').checked=false;check();});
 check();
+
+function selectDetectedFamily(){
+  const picker=$('rs-board');
+  const candidates=Object.keys(boardFamilies).filter(board=>boardFamilies[board]===detectedFamily);
+  detectState=candidates.length ? 'detect_found' : 'detect_unsupported';
+  if(!boardChosen||!candidates.includes(selectedBoard)){
+    selectedBoard=candidates.length===1 ? candidates[0] : '';
+    boardChosen=false;
+  }
+  if(!boardPrompt.parentNode)picker.prepend(boardPrompt);
+  for(const option of picker.options){
+    if(option===boardPrompt)continue;
+    option.disabled=option.hidden=!candidates.includes(option.value);
+  }
+  picker.value=selectedBoard;
+  $('matter-confirm').checked=false;
+  check();
+}
+
+$('detect-esp').addEventListener('click',async()=>{
+  if(starting||connection||document.querySelector('ewt-install-dialog'))return;
+  const previousState=detectState;
+  starting=true;detectState='detect_wait';render();
+  let transport,loader,port;
+  try{
+    port=await navigator.serial.requestPort();
+    const {ESPLoader,Transport,resetDevice}=await import('./vendor/install-dialog-im156JnI.js');
+    transport=new Transport(port);
+    loader=new ESPLoader({transport,baudrate:115200,enableTracing:false});
+    try{
+      await loader.connect(undefined,3);
+    }finally{
+      if(port.readable){
+        try{await resetDevice(transport,loader);}
+        finally{await transport.disconnect();}
+      }
+    }
+    detectedFamily=loader.chip.CHIP_NAME;
+    selectDetectedFamily();
+  }catch(error){
+    detectState=error.name==='NotFoundError' ? previousState : 'detect_failed';
+  }finally{starting=false;render();}
+});
 
 async function readInfo(knownPort) {
   if (connection || starting) return;

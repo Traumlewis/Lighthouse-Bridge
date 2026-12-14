@@ -93,6 +93,15 @@ def build():
     with TemporaryDirectory(prefix='.pages-', dir=ROOT) as workspace:
         output = Path(workspace) / 'site'
         shutil.copytree(ROOT / 'site', output)
+        # Expose the pinned loader for serial chip detection. The checked-in
+        # upstream bundle stays unchanged and is verified before this step.
+        install_dialog = output / 'vendor/install-dialog-im156JnI.js'
+        bundle = install_dialog.read_text()
+        exports = 'export{ts as R,Aa as i};'
+        if bundle.count(exports) != 1:
+            raise ValueError('ESP Web Tools detection exports need updating')
+        install_dialog.write_text(bundle.replace(
+            exports, 'export{ts as R,Aa as i,Es as ESPLoader,qr as Transport,wa as resetDevice};'))
         logo = (output / Path(LOGO_SOURCE).name).read_text()
         background = '<rect width="47" height="47" rx="13" fill="#c2f78c"/>'
         (output / 'favicon.svg').write_text(logo.replace('<path', background + '\n  <path', 1))

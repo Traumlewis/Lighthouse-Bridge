@@ -86,6 +86,23 @@ const version=JSON.parse(fs.readFileSync(path.join(site,'manifest.json'),'utf8')
   unsafe=true;await page.reload();await page.waitForFunction(()=>document.querySelector('#matter-load').classList.contains('error'));
   await page.locator('#matter-confirm').check();assert.equal(await page.locator('#matter-install').isDisabled(),true);
   assert.deepEqual(errors,[]);
+  unsafe=false;await page.reload();
+  await page.waitForFunction(()=>!document.querySelector('#matter-download').hidden);
+  await page.locator('#matter-confirm').check();
+  await page.locator('#matter-install').click();
+  const popup=page.locator('ewt-install-dialog ew-dialog');
+  await popup.locator('dialog').waitFor();
+  const popupColors=await popup.evaluate(element=>{
+   const base=getComputedStyle(document.documentElement);
+   const style=getComputedStyle(element);
+   return ['surface-container-high','on-surface','primary','on-primary','error'].map((role,index)=>[
+    style.getPropertyValue('--md-sys-color-'+role).trim(),
+    base.getPropertyValue(['--panel','--text','--accent','--ink','--warn'][index]).trim()
+   ]);
+  });
+  assert.ok(popupColors.every(([actual,expected])=>actual===expected),JSON.stringify(popupColors));
+  assert.equal(await popup.evaluate(element=>getComputedStyle(element.shadowRoot.querySelector('.container'),'::before').backgroundColor),'rgb(25, 37, 32)');
+  assert.deepEqual(errors,[]);
   console.log('Main WebFlasher passed: consent, separate manifest, EN/DE mobile, USB ownership, pairing-code privacy and unsafe-layout rejection. No device flashed.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
