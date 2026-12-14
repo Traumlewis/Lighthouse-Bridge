@@ -206,8 +206,11 @@ change. Keep current facts. User instructions win.
   reconnection using the new boot ID even when the session remains valid.
   The local browser suite verified remembered sign-in across a simulated
   restart. C3 and C6 SuperMini packages fit the existing OTA slots.
-  Release these changes as 0.1.68. All 14 local builds and source ZIPs
-  passed packaging, with 19,984–111,072 bytes free per app slot.
+  Actions run 49236269205 published 0.1.68 from 022f2e2. All 14 local
+  and live manifests, chip headers, USB segments, partitions, OTA
+  payloads, checksums and source ZIPs passed. Published slot headroom
+  is 20,048–111,136 bytes. Live EN/DE Chromium verified all board
+  selections, consent, simulated USB chip detection and popup colors.
   Keep the sign-in submit button beside the password input at desktop and
   mobile widths, with the ➜ (U+279C) glyph and a translated accessible name.
   The OTA picker styles the native file input with translated empty-state
