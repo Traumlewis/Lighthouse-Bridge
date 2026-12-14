@@ -287,6 +287,12 @@ change. Keep current facts. User instructions win.
   All 28 Python tests and browser scenarios passed, including simulated
   successful, refused and cancelled switches, bilingual release notes
   and mobile button text centering. Physical slot switching is untested.
+  Actions run 49313504677 published 0.1.69 from 55958f7. All 14
+  live manifests, chip headers, USB segments, partitions, OTA payloads,
+  checksums, slot markers and source ZIPs passed. Published slot headroom
+  is 29,152–119,472 bytes. The release notes matched the bilingual source.
+  Live Chromium verified all board choices, USB detection with simulated
+  serial, consent and mobile button text centering in English and German.
   The signed-in Wi-Fi update panel fetches the public manifest for
   the firmware's specific board when opened. Compare numeric versions,
   omit credentials and referrers, and cancel a check on close or sign-out.
