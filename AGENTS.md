@@ -209,6 +209,11 @@ change. Keep current facts. User instructions win.
   Keep the 0.1.72–0.1.74 allocator wrappers, experimental pacing and
   phase probes out of production. The next C3 investigation is reducing
   nested Matter polling during status transfers. See docs/VALIDATION.md.
+  Actions run 49361441498 published 0.1.75 from 5e6c447. All 14 local
+  profiles built and 29 Python tests passed. Live USB and OTA packages,
+  manifests, checksums, source ZIPs and EN/DE browser checks passed for
+  all profiles. Published app slots have 31,360–121,904 bytes free.
+  Physical installation of 0.1.75 remains untested.
   The local adoption builds save 12,432 bytes on WeAct C3 and C3
   SuperMini and 12,448 bytes on C3-Zero, with 32,416–32,432 bytes free
   per app slot. All three still use 54,328 bytes of static RAM. The C6
