@@ -12,15 +12,23 @@ struct FakeIO {
  bool finishHash(uint8_t* digest){std::memset(digest,0,32);for(size_t i=0;i<data.size();++i)digest[i%32]^=data[i];return true;}
  void abort(){aborted=true;}
 };
-std::vector<uint8_t> file(){
+std::vector<uint8_t> file(size_t productOffset=299){
  std::vector<uint8_t> data(1064,0);std::memcpy(data.data(),kOtaMagic,sizeof(kOtaMagic));data[24]=0xe8;data[25]=3;
  auto* image=data.data()+64;image[0]=0xe9;image[32]=0x32;image[33]=0x54;image[34]=0xcd;image[35]=0xab;
- std::memcpy(image+299,kOtaProduct,sizeof(kOtaProduct));
+ std::memcpy(image+productOffset,kOtaProduct,sizeof(kOtaProduct));
  for(size_t i=0;i<1000;++i)data[28+i%32]^=image[i];
  return data;
 }
 int main(){
- for(size_t chunk:{1U,2U,19U,63U,64U,65U,287U,288U,351U,352U,353U,512U,2048U}){
+ // Split the product marker across the first two C3 upload buffers.
+ for(size_t split=1;split<sizeof(kOtaProduct)-1;++split){
+  FakeIO io;OtaReceiver<FakeIO> r(io);auto bytes=file(512-kOtaHeaderSize-split);
+  assert(!r.feed(bytes.data(),512,0x1e0000)&&r.started&&!r.ready);
+  assert(!r.feed(bytes.data()+512,512,0x1e0000)&&!r.ready);
+  assert(!r.feed(bytes.data()+1024,bytes.size()-1024,0x1e0000));
+  assert(!r.finish()&&r.ready);
+ }
+ for(size_t chunk:{1U,2U,19U,63U,64U,65U,256U,287U,288U,351U,352U,353U,511U,512U,513U,768U,1436U,2048U}){
   FakeIO io;OtaReceiver<FakeIO> r(io);auto bytes=file();
   for(size_t i=0;i<bytes.size();i+=chunk)assert(!r.feed(bytes.data()+i,std::min(chunk,bytes.size()-i),0x1e0000));
   assert(!r.finish()&&r.ready&&r.started);assert(io.data==std::vector<uint8_t>(bytes.begin()+64,bytes.end()));

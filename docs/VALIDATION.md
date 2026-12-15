@@ -480,13 +480,123 @@ truncated. The commissioning window stayed closed in this excerpt.
   status responses and dashboard reloads. Check stack headroom, Matter
   responsiveness, BLE reads and HTTP deadlines before adopting a change.
   The 0.1.75 release keeps the existing polling schedule.
-- Prototype a smaller streaming OTA upload to reduce the temporary multipart
-  and flash-writer buffers. Retain checksum and chip validation, the inactive
-  destination slot, and boot selection only after full verification.
-- Fetch Bluetooth discovery results only when needed for station setup. Measure
-  the largest free internal and DMA-capable heap blocks during normal polling.
-- For more flash space, use the linker map to look for removable library code.
+- Investigate the 72 failed allocation attempts on the C3 SuperMini in
+  the 170-second 0.1.76 trial (31 requests for 2,312 bytes and 41 DMA
+  requests). All 35 status requests and both dashboard reads succeeded.
+  BLE recorded zero refusals. Compare at matching uptime and load.
+  On the 0.1.79 C3 SuperMini, a 77-second read-only test alternated
+  two idle intervals and two groups each of three compact, full and
+  dashboard GETs. All 18 GETs and nine compact counter reads succeeded.
+  The counters increased by 17 for 2,312 bytes, three for DMA and 19
+  during HTTP out of 20 total. Each boundary read counts its own transfer
+  in the next interval. One idle interval included a 2,312-byte failure.
+  Do not attribute these deltas to individual routes.
+  The isolated 0.1.80 SuperMini trial measured six successful GETs
+  per route. Full status accumulated 2,703 ms of transfer time and
+  nine failed 2,312-byte requests (eight in the first group, one in
+  the second). Compact status accumulated 2,130 ms and two failures.
+  Dashboard transfers took 3,393 ms with none. Eight measured probe
+  transfers had none. One failure occurred outside these windows.
+  Timing alone does not establish cause. With the same request sequence
+  on 0.1.81, the 256-byte full writer took 5,761 ms for six responses
+  and saw 12 failed 2,312-byte requests (two then ten). Compact status
+  saw three and dashboard one. No DMA failures or BLE refusals occurred.
+  All 18 GETs succeeded. This short comparison showed no benefit from
+  smaller writes. Wi-Fi limits were unchanged.
+  The isolated 0.1.82 SuperMini trial used 768-byte full status writes.
+  Four 2,312-byte failures were recorded before the measurement window.
+  Within the same sequence of 18 successful GETs, six full transfers
+  took 1,213 ms (559 and 654 ms per group) with two further failures,
+  both in group one. Other phases recorded none. No DMA failures or
+  BLE refusals were observed. Repeating the sequence on 0.1.82 at
+  182–257 s uptime completed all 18 GETs. Full transfers took 1,957 ms
+  (326 ms mean) with seven failed allocations. Dashboard transfers saw
+  two, and one occurred outside measured transfers. Eight failures were
+  2,312 bytes and two required DMA. Loop reserve remained at 7,032 bytes
+  with no BLE refusals. Both 768-byte runs beat the single 512-byte run
+  on average full transfer time. Failure counts varied substantially.
+  Adopt 768 for C3 full status without claiming a long-term fix.
+- C3 SuperMini raw upload verified. C3 already uses sequential
+  ESP-IDF writes. The trial reduces the raw buffer from 768 to 512 bytes
+  and the alternative multipart buffer from 1,436 to 512 bytes. The two
+  savings are mutually exclusive. With 512 bytes sent every 14 ms,
+  0.1.76 received 0.1.77 in 54.1 s after an earlier disconnect at a
+  different pace. The 0.1.77 receiver installed 0.1.78 in 54.5 s on
+  its first attempt. Login, dashboards, 16 assignments, four reachable
+  stations, paired Matter and previous slots passed after both boots.
+  One 2,312-byte allocation failure and zero DMA failures were counted
+  at 13 s uptime on 0.1.78. Post-boot counters cannot measure upload
+  peak memory. Multipart still needs a hardware test.
+- The 0.1.79 dashboard trial caches discovery by scan completion time.
+  After a new scan, the open panel requests one additional full result.
+  Repeated compact polls avoid one 72-byte snapshot allocation per hit,
+  up to 1,152 bytes for 16 hits before allocator overhead. The persistent
+  scan table remains. Measure the largest internal and DMA-capable blocks
+  on hardware to check actual peak savings.
+- The isolated C3 SuperMini mDNS comparison used the 0.1.83 sources and
+  version for both builds. The baseline map attributed 40,231 bytes of
+  mapped code and data to libespressif__mdns.a. Enabling the C6 Rust
+  recovery path instead reduced the packaged app from 1,935,200 to
+  1,902,096 bytes and static RAM from 54,344 to 52,272 bytes. The
+  63,984-byte slot margin includes the recovery code. Its ELF shows a
+  3,040-byte heap request for the recovery task when Matter is down.
+  Check allocation headroom, AP and home .local and HTTP discovery,
+  failure recovery, paired Matter and OTA on a separately versioned
+  build before adopting. Keep the existing fallback in regular C3 builds.
+  On the C3 SuperMini before and after the isolated 0.1.83 to 0.1.84
+  OTA, direct multicast queries returned the correct IPv4 address and
+  operational Matter PTR. Neither run returned an HTTP PTR with Matter
+  active. The VM's default resolver failed on both versions. Passing
+  the address from the mDNS answer to curl for the .local URL returned
+  the exact 0.1.84 dashboard. No DNS override was persisted. Local Mode
+  and forced Matter failure were not exercised on C3.
   Evaluate task-stack changes after measuring pairing, OTA and station control.
+- Cross-platform C3 transfer study. Compare isolated builds from the same
+  working tree on classic ESP32, S3 SuperMini and C6 SuperMini. These
+  measurements are independent of the published 0.1.75 packages.
+  All three target compilers report HTTPUpload shrinking from 1,496 to
+  572 bytes with HTTP_UPLOAD_BUFLEN=512. This saves 924 bytes while the
+  multipart object exists. The direct OTA variant uses a 528-byte HTTPRaw
+  object and bypasses Arduino Update's separate 4,096-byte sector buffer.
+  Neither calculation measures peak heap use inside the Wi-Fi or OTA stack.
+  In a pressure-free simulation of a 10,231-byte response, the non-C3
+  transport issued 40 sends with either 256 or 768-byte serializer chunks.
+  The larger chunks introduced 26 waits instead of zero. Keep existing
+  non-C3 pacing and measure stack headroom before moving the 1,920-byte
+  station snapshot to the foreground stack.
+
+  Sizes in bytes, shown as packaged app / static RAM. The smaller
+  multipart buffer alone matched baseline sizes on all three targets.
+  Rust recovery builds include the smaller buffer. Direct OTA builds
+  retain each baseline's mDNS implementation.
+
+  | Target | Baseline | Rust recovery | Direct OTA |
+  | --- | ---: | ---: | ---: |
+  | Classic ESP32 | 1,924,960 / 66,780 | 1,897,392 / 64,716 | 1,926,192 / 66,796 |
+  | S3 SuperMini | 1,864,016 / 63,236 | 1,837,152 / 60,820 | 1,865,520 / 63,252 |
+  | C6 SuperMini | 1,924,320 / 53,620 | Already enabled | 1,926,016 / 53,644 |
+
+  All eleven packages passed checksum, pre-app segment, USB/OTA payload,
+  host receiver replay and mDNS symbol checks. No hardware update was
+  performed. Test home Wi-Fi, Local Mode, forced Matter startup failure
+  and real OTA transfers before adopting the respective changes.
+
+  The local integration enables Rust recovery on ESP32 and S3 alongside
+  C6, retains the C3 Espressif fallback and sets 512-byte multipart
+  buffers across all profiles. Classic ESP32 and SuperMini S3, C6 and C3
+  passed package checks, including SHA-256, USB/OTA app equality, 512-byte
+  receiver replay, corruption and truncation rejection, mDNS symbols and
+  consistent buffer flags in the sketch, WebServer and Parsing. Slot
+  headroom was 68,688, 128,928, 41,760 and 30,880 bytes respectively.
+  These are local builds only. Physical Local Mode and forced Matter
+  failure checks remain open on ESP32, S3 and the separate C3 trial.
+
+  Linked symbol sizes in bytes for _svfprintf_r / _vfprintf_r were
+  11,305 / 11,520 on ESP32, 11,222 / 11,413 on S3 and 9,216 / 9,328 on
+  C3. The classic map references the string formatter from vsnprintf
+  and the stream formatter from vprintf, used by SDK logging. Both
+  share _dtoa_r. C6 resolves printf, snprintf and vprintf in ROM.
+  The symbol totals do not establish recoverable flash savings.
 - On the C3, capture free internal heap and the largest contiguous internal
   heap and DMA-capable blocks when `BLE_NO_MEMORY` occurs. The 0.1.52
   guard skips creating the BLE client below 4,096 bytes free or a largest

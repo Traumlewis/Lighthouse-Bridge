@@ -172,7 +172,7 @@ void allocationChecks() {
 }
 int main() {
   allocationChecks();
-  check<1>(); check<2>(); check<7>(); check<16>(); check<256>(); check<512>(); check<4096>();
+  check<1>(); check<2>(); check<7>(); check<16>(); check<256>(); check<512>(); check<768>(); check<4096>();
   uint32_t now = 500; StationConfig single; StationState state;
   single.id = 1; state.observed = 0; state.reachable = true;
   state.observedMs = 0xfffffff0U;

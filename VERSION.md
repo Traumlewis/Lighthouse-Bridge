@@ -1,5 +1,13 @@
 # Version history
 
+## Dashboard, Wi-Fi updates and mDNS — LH-Bridge 0.1.85
+
+- Reuse Bluetooth scan results between dashboard polls and clear them on logout.
+- Use 512-byte multipart buffers across all boards and 512-byte raw uploads on C3.
+- Pace C3 Matter polling during status transfers and send full status in 768-byte chunks.
+- Use Rust mDNS recovery on classic ESP32 and S3 as on C6. C3 retains its existing recovery service.
+- Versions 0.1.76 through 0.1.84 were local trials.
+
 ## C3 memory and compact AES — LH-Bridge 0.1.75
 
 - Ship the compact AES and C3 status changes tested in 0.1.70 and 0.1.71.

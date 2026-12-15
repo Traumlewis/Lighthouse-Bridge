@@ -1,5 +1,9 @@
 #pragma once
 // Included after production state/auth and the Matter adapter are defined.
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+// Keep the snapshot frame off the stack during the initial Matter poll.
+__attribute__((noinline))
+#endif
 void matterStatusRoute() {
   if (!authenticated()) return;
   const bool includeDiscovery = server.arg("discovery") != "0";
@@ -72,10 +76,9 @@ void matterStatusRoute() {
   bool complete;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
   if (details) {
-    // Batch the larger debug reply to reduce socket writes. Keep the
-    // same transport pacing, DMA guard and response deadline.
+    // Match the C3 paced socket chunk to avoid extra pauses on full replies.
     JsonSinkRef target(sink);
-    StatusWriter<JsonSinkRef,512> writer(target);
+    StatusWriter<JsonSinkRef,768> writer(target);
     complete = streamStatus(header,view,writer,true);
   } else
 #endif

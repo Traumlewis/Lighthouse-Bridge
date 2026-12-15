@@ -137,7 +137,7 @@ bool matterBridgeBegin() {
   int state=0;
   while((state=lh_rs_pump())==0 && millis()-began<15000){server.handleClient();processSerial();delay(2);}
   if(state!=1 || !matterRefreshInfo()){
-#if defined(CONFIG_IDF_TARGET_ESP32C6)
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     lh_rs_stop(); // Release UDP sockets before starting HTTP-only mDNS.
 #endif
     rsStarted=false;matterError="MATTER_START_FAILED";return false;
@@ -222,7 +222,7 @@ bool matterOpenCommissioning() {
 }
 void matterSetHostname(const String& value) {
   // rs-matter owns its DNS-SD responder. Never stop it through Arduino mDNS.
-#if !defined(CONFIG_IDF_TARGET_ESP32C6)
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
   if (usingLocalWifi() && !rsStarted) {
     MDNS.end(); if (MDNS.begin(value.c_str())) MDNS.addService("http","tcp",80);
     return;
@@ -242,13 +242,13 @@ extern "C" uint32_t lh_rs_observed(uint16_t endpoint) {
 }
 void matterBridgeLoop() {
   if(!rsStarted) {
-#if defined(CONFIG_IDF_TARGET_ESP32C6)
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     lh_rs_mdns_recovery(usingLocalWifi());
 #endif
     return;
   }
   if(lh_rs_pump()<0){
-#if defined(CONFIG_IDF_TARGET_ESP32C6)
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     rsStarted=false;
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32C3)

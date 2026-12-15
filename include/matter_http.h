@@ -12,6 +12,8 @@ class MatterWebServer : public WebServer {
   bool writing = false;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
   uint32_t pacedDmaMinimum = UINT32_MAX;
+  uint32_t statusPollMs = 0;
+  bool sendingStatus = false;
 #endif
   struct Transport {
     NetworkClient& client;
@@ -55,13 +57,28 @@ public:
   }
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
   uint32_t minimumPacedDmaBlock() const { return pacedDmaMinimum; }
+  void beginStatus() {
+    lh_rs_pump();
+    statusPollMs = millis();
+    sendingStatus = true;
+  }
+  void endStatus() { sendingStatus = false; }
 #endif
   size_t requestBodySize() const { return _clientContentLength; }
   bool receivingRawBody() const { return bool(_currentRaw); }
   void clearResponseHeaders() { _clearResponseHeaders(); }
   size_t writeBytes(const uint8_t* bytes,size_t size,bool paced = false) {
     if (_currentClient.fd() < 0) return 0;
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    // Coalesce two 12 ms status chunks. Socket backpressure still polls
+    // on every pause, and the foreground loop polls after handleClient.
+    if (!sendingStatus || millis() - statusPollMs >= 24) {
+      lh_rs_pump();
+      if (sendingStatus) statusPollMs = millis();
+    }
+#else
     lh_rs_pump();
+#endif
     if (!writing) { writing = true; writeStarted = millis(); }
     Transport transport{_currentClient,paced
 #if defined(CONFIG_IDF_TARGET_ESP32C3)

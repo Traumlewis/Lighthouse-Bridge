@@ -121,8 +121,11 @@
           return response({...network, room_name:roomName, password_required:false,
             username, username_enabled:Boolean(username), remember_session:rememberSession,
             api_key:apiKey, setup_ssid:setupSsid()});
-        case '/api/status':
-          return response(status());
+        case '/api/status': {
+          const data = status();
+          if (url.searchParams.get('discovery') === '0') data.discovered = [];
+          return response(data);
+        }
         case '/api/matter': {
           const open = Date.now() < pairingUntil;
           return response({ready: true, paired: false, bridge_name: 'Lighthouse Bridge Demo',

@@ -20,7 +20,8 @@ size_t heap_caps_get_largest_free_block(uint32_t caps) {
   assert(caps == (MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
   return largestDmaBlock;
 }
-extern "C" int lh_rs_pump() { return 0; }
+unsigned polls = 0;
+extern "C" int lh_rs_pump() { ++polls; return 0; }
 void delay(unsigned ms) {
   clockMs += ms;
   if (pausesBeforeHeapRecovery && --pausesBeforeHeapRecovery == 0) largestDmaBlock = 4096;
@@ -44,6 +45,31 @@ struct Sink {
     data.append(reinterpret_cast<const char*>(bytes),size); return size;
   }
 };
+void statusPollingChecks() {
+  int sockets[2];
+  assert(!socketpair(AF_UNIX,SOCK_STREAM,0,sockets));
+  Server server;
+  server.socket(sockets[0]);
+  clockMs = UINT32_MAX-15;
+  server.beginStatus();
+  assert(polls == 1 && server.header("h") == 1 && polls == 1);
+  const uint8_t value = 1;
+  for (unsigned i = 0; i < 16; ++i) {
+    assert(server.writeBytes(&value,1,true) == 1);
+    assert(polls == 1+i/2);
+    clockMs += 12;
+  }
+  largestDmaBlock = 1024;
+  pausesBeforeHeapRecovery = 3;
+  assert(server.writeBytes(&value,1,true) == 1);
+  assert(polls == 12); // One due poll plus all three DMA retry pauses.
+  server.endStatus();
+  server.beginStatus();
+  server.endStatus(); // Early return before writing a response.
+  assert(server.header("h") == 1 && polls == 14);
+  close(sockets[0]); close(sockets[1]);
+  pausesBeforeDrain = 20;
+}
 void transportChecks() {
   struct SlowTransport {
     uint32_t time = 0;
@@ -181,6 +207,6 @@ void configChecks() {
   assert(!streamConfiguration(failedWriter,next,nextId));
 }
 int main() {
-  transportChecks(); configChecks();
+  statusPollingChecks(); transportChecks(); configChecks();
   puts("Matter HTTP/config memory tests passed: socket pressure/deadlines/wrap, moved request, zero-copy 16 stations, 32 bindings and reboot reply.");
 }

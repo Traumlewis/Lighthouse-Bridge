@@ -18,7 +18,7 @@ from rs_matter_link import (
     validate_wifi_wrapper, validate_riscv_register_helpers,
 )
 
-VERSION = '0.1.75'
+VERSION = '0.1.85'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -127,7 +127,10 @@ def main():
     if args.skip_compile and (not stamp.exists() or stamp.read_text().strip()!=fingerprint):
         raise ValueError('Compiled rs-matter source fingerprint does not match; rebuild required')
     host_config='-include '+str(ROOT/'firmware/rs_nimble_config.h')+' '
-    raw_config='-DHTTP_RAW_BUFLEN=768 ' if board['chip']==5 else ''
+    # Compile WebServer and the sketch with identical HTTPRaw/HTTPUpload layouts.
+    raw_config='-DHTTP_UPLOAD_BUFLEN=512 '
+    if board['chip']==5:
+        raw_config += '-DHTTP_RAW_BUFLEN=512 '
     board_config=f"-D{board['define']} " if 'define' in board else ''
     if not args.skip_compile:
         version=subprocess.check_output(['rustc','+esp','--version'],text=True)
@@ -147,8 +150,8 @@ def main():
         rust_env[f'CARGO_TARGET_{rust_target_env}_RUSTFLAGS'] = rust_flags
         # Classic ESP32 needs flash headroom for both Lighthouse protocols.
         cargo_features = ['--features', 'matter-warn-log'] if board['chip'] == 0 else []
-        if c6:
-            cargo_features = ['--features', 'c6-mdns-recovery']
+        if board['chip'] != 5:
+            cargo_features += ['--features', 'c6-mdns-recovery']
         subprocess.run(['cargo','+esp','build','--locked','-Z','build-std=core,alloc','--target',board['target'],'--release','--manifest-path',str(crate/'Cargo.toml'),*cargo_features],check=True,env=rust_env)
         # The CLI selects the installed core; refuse silent upgrades/downgrades.
         platforms = json.loads(subprocess.check_output([args.arduino_cli, 'core', 'list', '--format', 'json']))['platforms']
@@ -197,9 +200,10 @@ def main():
     validate_wifi_manager_portal(nm_output, board['family'])
     if c6:
         validate_riscv_register_helpers(nm_output)
+    if board['chip'] != 5:
         symbols = {line.rsplit(maxsplit=1)[-1] for line in nm_output.splitlines() if line.strip()}
         if 'lh_rs_mdns_recovery' not in symbols or {'mdns_init', 'mdns_service_add', 'MDNS'} & symbols:
-            raise ValueError('C6 must link Rust HTTP mDNS recovery without Espressif mDNS')
+            raise ValueError('Target must link Rust HTTP mDNS recovery without Espressif mDNS')
     print('Verified cache-off libc definitions: ' + json.dumps(cache_symbols, sort_keys=True))
     if fingerprint!=hashlib.sha256((source_fingerprint()+args.board+sdk_identity).encode()).hexdigest(): raise ValueError('Source changed during compilation; rebuild required')
     if not args.skip_compile: stamp.write_text(fingerprint+'\n')

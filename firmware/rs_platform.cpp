@@ -111,7 +111,7 @@ extern "C" bool lh_rs_net(NetInfo* out) {
   for(unsigned i=0;i<out->ipv6_count;++i) memcpy(out->ip6[i],addresses[i].addr,16);
   return true;
 }
-#if defined(CONFIG_IDF_TARGET_ESP32C6)
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
 extern "C" bool lh_rs_recovery_net(NetInfo* out, bool local) {
   if (!local) return lh_rs_net(out);
   *out={};
@@ -169,7 +169,7 @@ extern "C" int lh_rs_send(int fd,const uint8_t* data,size_t size,const WireAddr*
 extern "C" bool lh_rs_multicast(int fd,bool join,const uint8_t* group,uint32_t interface) {
   if(group[10]==0xff && group[11]==0xff) {
     ip_mreq req{};memcpy(&req.imr_multiaddr,group+12,4);req.imr_interface.s_addr=WiFi.localIP();
-#if defined(CONFIG_IDF_TARGET_ESP32C6)
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     auto* ap=esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
     if (ap && esp_netif_get_netif_impl_index(ap)==static_cast<int>(interface))
       req.imr_interface.s_addr=WiFi.softAPIP();

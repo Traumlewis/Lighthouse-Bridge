@@ -190,7 +190,7 @@ $('language').addEventListener('change',()=>setLanguage($('language').value,true
 let networkChanging=false;
 let loginOptionsEpoch=0,matterQuietUntil=0;
 async function loadLoginOptions(){const epoch=++loginOptionsEpoch;try{const info=await api('/api/login');if(epoch!==loginOptionsEpoch||loggedIn)return;if(info.version&&info.version!==pageFirmwareVersion){location.reload();return;}$('login-help').hidden=info.password_set!==false;$('login-username-label').hidden=!info.username_enabled;$('login-username').required=!!info.username_enabled;}catch(_){}}
-function showLogin(){clearBackup();clearTimeout(pollTimer);$('ota-settings').open=false;cancelVersionCheck();otaDownload?.abort();versionResult=null;renderUpdateVersion();configSaveError=null;renderConfigSaveError();matterQuietUntil=commandFastUntil=0;$('login-help').hidden=true;$('login-username').value='';$('login-username-label').hidden=true;$('login-username').required=false;loadLoginOptions();$('matter-settings').open=false;clearTimeout(loadMatter.timer);delete loadMatter.queued;loadMatter.background=false;matterEpoch++;matterInfo=null;matterBusy=false;$('matter-code').textContent='';$('matter-code').hidden=true;$('matter-settings').hidden=true;debugEnabled=false;versionClicks=[];renderDebugMode();$('message').hidden=true;loggedIn=false;account=null;current=null;ownerEpoch++;clearResetPreview();$('room-form').hidden=true;$('room-input').value='';$('room-edit').hidden=false;$('room-label').textContent='';$('danger-settings').open=false;gpioEpoch++;wakePins=[];savedGpio=[];renderRemote();$('gpio-settings').open=false;$('gpio-bindings').replaceChildren();$('web-username').value='';$('remember-session').checked=false;$('username-enabled').checked=false;renderUsernameSetting();formInitialized=false;discoveredSignature='';$('config-fields').replaceChildren();$('stations').replaceChildren();drafts=[];$('device-name').value='';$('new-password').value=$('confirm-password').value='';$('api-key').textContent='';$('dashboard').hidden=true;$('password-panel').hidden=true;$('login-panel').hidden=false;$('logout').hidden=true;$('device-address').textContent=boardLabel;$('connection').textContent=t('login');}
+function showLogin(){discoveryCache=null;$('scan-results').replaceChildren();$('discovered-addresses').replaceChildren();clearBackup();clearTimeout(pollTimer);$('ota-settings').open=false;cancelVersionCheck();otaDownload?.abort();versionResult=null;renderUpdateVersion();configSaveError=null;renderConfigSaveError();matterQuietUntil=commandFastUntil=0;$('login-help').hidden=true;$('login-username').value='';$('login-username-label').hidden=true;$('login-username').required=false;loadLoginOptions();$('matter-settings').open=false;clearTimeout(loadMatter.timer);delete loadMatter.queued;loadMatter.background=false;matterEpoch++;matterInfo=null;matterBusy=false;$('matter-code').textContent='';$('matter-code').hidden=true;$('matter-settings').hidden=true;debugEnabled=false;versionClicks=[];renderDebugMode();$('message').hidden=true;loggedIn=false;account=null;current=null;ownerEpoch++;clearResetPreview();$('room-form').hidden=true;$('room-input').value='';$('room-edit').hidden=false;$('room-label').textContent='';$('danger-settings').open=false;gpioEpoch++;wakePins=[];savedGpio=[];renderRemote();$('gpio-settings').open=false;$('gpio-bindings').replaceChildren();$('web-username').value='';$('remember-session').checked=false;$('username-enabled').checked=false;renderUsernameSetting();formInitialized=false;discoveredSignature='';$('config-fields').replaceChildren();$('stations').replaceChildren();drafts=[];$('device-name').value='';$('new-password').value=$('confirm-password').value='';$('api-key').textContent='';$('dashboard').hidden=true;$('password-panel').hidden=true;$('login-panel').hidden=false;$('logout').hidden=true;$('device-address').textContent=boardLabel;$('connection').textContent=t('login');}
 const pageFirmwareVersion="@FIRMWARE_VERSION@";
 async function api(path,data,token){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
@@ -299,19 +299,41 @@ function render(data){if(data.version&&data.version!==pageFirmwareVersion){locat
   $('discovered-addresses').replaceChildren();for(const found of data.discovered){const option=new Option(found.name+' · '+found.rssi+' dBm',found.mac);$('discovered-addresses').append(option);}
   updateDiscoveryChoices();$('scan-results').replaceChildren();for(const found of data.discovered)$('scan-results').append(element('li','',found.name+' · '+found.mac+' · '+found.rssi+' dBm'));
  }
- if(data.scan_finished_ms&&!data.scanning)$('scan-hint').textContent=data.discovered.length+' '+t('found');
+ $('scan-hint').textContent=data.discoveryError?t(data.discoveryError):data.scanning?t('scanning'):data.scan_finished_ms?data.discovered.length+' '+t('found'):t('scanHelp');
 }
-function statusPath(){
+let discoveryCache=null;
+function statusPath(includeDiscovery=false){
  const query=new URLSearchParams();
- if(!$('configuration').open)query.set('discovery','0');
+ if(!includeDiscovery)query.set('discovery','0');
  if(!debugEnabled)query.set('details','0');
  const suffix=query.toString();
  return '/api/status'+(suffix?'?'+suffix:'');
 }
+// The compact response carries the scan timestamp even when its list is empty.
+async function readStatus(path,revision){
+ let data=await api(path);
+ const valid=()=>loggedIn&&revision===configRevision&&$('configuration').open;
+ if(!valid())return data;
+ if(data.scanning)return {...data,discovered:discoveryCache?.items||[]};
+ if(data.scan_finished_ms===0){discoveryCache=null;return data;}
+ if(discoveryCache&&discoveryCache.time===data.scan_finished_ms){
+  data.discovered=discoveryCache.items;
+ }else{
+  // A failed list fetch must not discard an otherwise valid status.
+  try{data=await api(statusPath(true));}
+  catch(e){
+   if(e.status===401)throw e;
+   data.discoveryError=e.code||'NETWORK_ERROR';
+   return data;
+  }
+  if(valid()&&!data.scanning)discoveryCache={time:data.scan_finished_ms,items:data.discovered};
+ }
+ return data;
+}
 async function refresh(){
  if(!loggedIn||account?.password_required||polling||configSaving||otaBusy||networkChanging){scheduleStatusPoll();return;}
  clearTimeout(pollTimer);polling=true;const revision=configRevision,path=statusPath();
- try{const data=await api(path);if(revision===configRevision&&!configSaving){statusNeedsReload=false;render(data);}}
+ try{const data=await readStatus(path,revision);if(loggedIn&&revision===configRevision&&!configSaving){statusNeedsReload=false;render(data);}}
  catch(e){if(e.status!==401&&revision===configRevision&&!configSaving){$('connection').textContent=t('offline');message(()=>e.code?t(e.code):t('NETWORK_ERROR'),true);}}
  finally{polling=false;if(path!==statusPath()&&($('configuration').open||debugEnabled))pollStatus();else scheduleStatusPoll();}
 }
@@ -343,7 +365,7 @@ $('config-form').addEventListener('submit',async event=>{
  configSaveError=null;configSaving=true;statusNeedsReload=true;configRevision++;let saved=false;if(current)render(current);
  try{const result=await api('/api/config',{stations});saved=true;if(result.stations)initForm(result.stations);else formInitialized=false;
   if(result.restarting){stopStatusPolling();if(current){current.maintenance=true;render(current);}message(()=>t('matterSaved'));waitForBridgeRestart(()=>message(()=>t('restartReconnectFailed'),true),account?.remember_session?undefined:()=>{showLogin();statusPollingEnabled=true;});return;}
-  const data=await api(statusPath());statusNeedsReload=false;render(data);message(()=>t(current?.alexa_protocol==='matter'?'matterSaved':'saved'));
+  const data=await readStatus(statusPath(),configRevision);statusNeedsReload=false;render(data);message(()=>t(current?.alexa_protocol==='matter'?'matterSaved':'saved'));
  }catch(e){if(!saved&&e.status)statusNeedsReload=false;configSaveError=e.code||'NETWORK_ERROR';renderConfigSaveError();}
  finally{configSaving=false;if(current)render(current);}
 });

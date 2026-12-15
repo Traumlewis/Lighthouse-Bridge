@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include "rs_runtime.h"
-#if !defined(CONFIG_IDF_TARGET_ESP32C6)
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <ESPmDNS.h>
 #endif
 #include <NimBLEDevice.h>
@@ -735,7 +735,13 @@ void bleWorker(void*) {
 #include "matter_config_route.h"
 
 void statusRoute() {
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  server.beginStatus();
+#endif
   matterStatusRoute();
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  server.endStatus();
+#endif
 }
 
 
@@ -1413,7 +1419,7 @@ void startServices() {
     void failed(const char* code) {
       if (strcmp(bleStartupError.load(),"BLE_STARTING") == 0)
         bleStartupError = strcmp(code,"MATTER_START_FAILED") == 0 ? matterError.load() : code;
-#if !defined(CONFIG_IDF_TARGET_ESP32C6)
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
       if (!MatterBridgeInitializer::started() && MDNS.begin(hostname.c_str())) MDNS.addService("http","tcp",80);
 #endif
       Serial.printf("BLE startup failed: error=%s, free=%u, largest=%u; HTTP recovery remains available.\n",
@@ -1594,7 +1600,7 @@ void setup() {
     WiFi.setAutoReconnect(false);
     localApReady = WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0)) &&
       WiFi.softAP(apName.c_str(),accessKey.c_str(),1,false,4);
-#if defined(CONFIG_IDF_TARGET_ESP32C6)
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     if (localApReady) WiFi.softAPenableIPv6();
 #endif
     if (localApReady) { Serial.println("Local Wi-Fi ready: http://192.168.4.1/"); emitWifiInfo(); return; }

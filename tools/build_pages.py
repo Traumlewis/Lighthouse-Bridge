@@ -71,7 +71,7 @@ def publish_demo(output):
     head = '''<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
 <link rel="stylesheet" href="demo.css?v=2">
-<script src="demo.js?v=2"></script>
+<script src="demo.js?v=3"></script>
 '''
     banner = '''<nav class="demo-banner">
   <strong data-t="demoLabel">Demo · Simulated devices</strong>

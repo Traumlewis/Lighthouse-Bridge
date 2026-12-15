@@ -1,0 +1,9 @@
+{
+  "version": "0.1.85",
+  "entries": [
+    {"tag":"change","en":"The dashboard reuses Bluetooth scan results between scans to reduce network traffic.","de":"Das Dashboard verwendet die Ergebnisse der Bluetooth-Suche bis zum nächsten Scan erneut und überträgt so weniger Daten."},
+    {"tag":"change","en":"Smaller upload buffers reduce memory use during Wi-Fi updates on all boards.","de":"Kleinere Upload-Puffer senken den Speicherbedarf bei WLAN-Updates auf allen Boards."},
+    {"tag":"change","en":"ESP32 and S3 now use the same Rust mDNS responder as C6 in Local Mode and when Matter is unavailable. This frees flash and RAM.","de":"ESP32 und S3 nutzen im lokalen WLAN-Modus und bei einem Matter-Ausfall wie der C6 den Rust-mDNS-Dienst. Das spart Flash und RAM."},
+    {"tag":"change","en":"C3 uses smaller chunks for Wi-Fi updates and adjusts Matter polling during dashboard transfers.","de":"Der C3 verarbeitet WLAN-Updates in kleineren Blöcken und passt während der Dashboard-Übertragung die Häufigkeit der Matter-Abfragen an."}
+  ]
+}

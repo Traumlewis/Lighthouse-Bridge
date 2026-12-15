@@ -213,7 +213,23 @@ change. Keep current facts. User instructions win.
   profiles built and 29 Python tests passed. Live USB and OTA packages,
   manifests, checksums, source ZIPs and EN/DE browser checks passed for
   all profiles. Published app slots have 31,360–121,904 bytes free.
-  Physical installation of 0.1.75 remains untested.
+  The owner’s C3 SuperMini was observed running 0.1.75.
+  Local C3 trial only. Poll Matter before entering the non-inlined
+  status handler and at 24 ms intervals on successful writes. Keep
+  polling on every socket retry and after handleClient. In the native
+  16-write simulation at 12 ms spacing, seven nested polls and one
+  initial poll ran. HTTP pressure, deadline, timer wrap, status and
+  sanitizer checks passed. Keep this trial separate from published 0.1.75.
+  The C3 SuperMini on 0.1.75 reported a loop minimum of 600 bytes
+  after about 96 minutes. The owner-approved isolated 0.1.76 WLAN
+  upload disconnected at 7 ms per 256 bytes. After a prepare timeout
+  and reservation expiry the 5 ms retry succeeded, retaining 0.1.75.
+  All 35 samples over 170 seconds retained 16 entries and paired Matter.
+  Four stations were reachable from sample two onward. Both dashboard
+  downloads matched. Loop and worker minima were 6,408 and 3,340 bytes.
+  There were 31 failed 2,312-byte requests, 41 DMA failures and zero BLE
+  refusals. Different uptimes preclude a stack or allocation comparison.
+  Alexa latency and the cause of the earlier minimum remain unverified.
   The local adoption builds save 12,432 bytes on WeAct C3 and C3
   SuperMini and 12,448 bytes on C3-Zero, with 32,416–32,432 bytes free
   per app slot. All three still use 54,328 bytes of static RAM. The C6
@@ -306,6 +322,16 @@ change. Keep current facts. User instructions win.
   smartwatch-specific workflows. No Improv Serial.
 
 ## Build and release
+
+- 0.1.85 integrates the C3 polling, upload and status changes, shared
+  discovery cache, smaller multipart buffers and ESP32/S3 Rust recovery.
+  Keep the 0.1.80–0.1.82 probes and 0.1.84 C3 recovery trial out of this
+  release. Local native OTA receiver, HTTP memory and status tests passed.
+  The classic ESP32 0.1.85 package, single-profile Pages assembly, OTA
+  replay, USB protocol, 29 Python tests and eight dashboard browser scripts
+  passed locally. No 0.1.85 hardware update was performed.
+  Leave GitHub Actions monitoring and publication verification to the owner
+  for this release.
 
 - `firmware/` contains the Arduino entry point and no_std Rust library.
   `src/main.cpp` owns the worker and HTTP workflow. `src/dashboard.html` is the
@@ -886,15 +912,31 @@ change. Keep current facts. User instructions win.
   exception. Keep metadata sorted by actual endpoint ID and retain direct
   and wildcard Descriptor regression coverage. Power commands enqueue physical
   work. Matter OnOff and Reachable report measurements.
-- The local C6 mDNS trial reuses rs-matter's DNS response builder for HTTP
+- The ESP32, S3 and C6 mDNS responder reuses rs-matter's DNS response builder for HTTP
   discovery in Local Mode and after a Matter startup or runtime failure.
   Keep the recovery responder on the foreground task and on the active
   Wi-Fi interface. Close Matter sockets before starting it, preserve
   hostname lookups and `_http._tcp` discovery, and never advertise a
-  Matter service from recovery. The C6 linker must exclude Espressif
-  mDNS; keep the existing fallback on the other chips. The owner confirmed
+  Matter service from recovery. Exclude Espressif mDNS from those three
+  targets and retain it on C3 pending Local Mode and failure tests. The owner confirmed
   physical .local access on the C6 SuperMini in Local Mode and with an
   induced Matter startup failure.
+  An isolated 0.1.83 SuperMini C3 comparison with the C6 recovery path
+  saved 33,104 app bytes and 2,072 static RAM bytes. All eight Rust
+  release tests with compact crypto, ELF checks, identical pre-app
+  segments, package checksums and OTA replay passed. The recovery task
+  requests 3,040 contiguous heap bytes. Keep the production C3 fallback.
+  Owner-approved isolated 0.1.84 C3 SuperMini WLAN OTA took 30.5 s
+  on the first attempt. The app uses 1,902,080 bytes with 64,000 free.
+  Login, dashboard, 16 assignments, four reachable stations, paired
+  Matter and previous slot 0.1.83 passed. Home mDNS verified while
+  Matter was running. C3 recovery remains untested on hardware.
+  Isolated cross-platform builds compared smaller multipart buffers,
+  direct OTA and Rust mDNS recovery. See docs/VALIDATION.md for sizes.
+  The ESP32 and S3 Rust recovery builds passed package checks. Eight
+  host Rust tests passed with matter-warn-log and c6-mdns-recovery.
+  Use 512-byte WebServer multipart buffers for all targets, including
+  the WebServer implementation and sketch. Only C3 uses direct raw OTA.
   The local SuperMini image uses 1,925,536 bytes, down 33,360 bytes from
   the published image, and leaves 40,544 bytes in each OTA slot.
   Native Rust tests passed for Matter discovery and simulated hostname
@@ -960,9 +1002,23 @@ change. Keep current facts. User instructions win.
   The C3 SuperMini still reported 0.1.37, four reachable stations and an
   active Matter pairing afterward. No USB serial device was visible.
 - From 0.1.39 the C3 advertises raw OTA with a 768-byte WebServer buffer.
+  The isolated 0.1.77 trial sets both C3 WebServer upload buffers to
+  512 bytes, saving 256 bytes for raw or 924 bytes for multipart uploads.
+  C3 SuperMini uses 1,934,896 app bytes and 54,344 static RAM bytes.
+  Package checksums, native receiver and target tests, five Python OTA
+  tests, browser OTA regressions and host replay of both 0.1.76 and
+  0.1.77 packages with SHA-256 and damaged inputs passed.
+  Owner-approved C3 SuperMini WLAN tests installed 0.1.77 and 0.1.78.
+  The 0.1.76 receiver disconnected at 5 ms per 256 bytes. At 14 ms
+  per 512 bytes it succeeded in 54.1 s. The new 0.1.77 raw receiver
+  installed 0.1.78 in one attempt at the same pace in 54.5 s. Both
+  boots retained login, 16 assignments, four reachable stations and
+  paired Matter. Both dashboards matched and both previous slots were
+  recognized. The 0.1.78 app uses 1,934,880 bytes. Multipart on hardware
+  and peak DMA usage during installation remain unverified.
   Preserve multipart clients. Both C3 paths use ESP-IDF sequential OTA
   writes to the inactive slot, with boot selection only after verifying the
-  package, digest and complete ESP image. Classic ESP32 and S3 use the
+  package, digest and complete ESP image. Classic ESP32, S3 and C6 use the
   existing multipart and Arduino Update path.
   Keep personal-session authorization, upload token and cancellation.
   All six local packages fit the existing slots. The owner-authorized
@@ -976,7 +1032,62 @@ change. Keep current facts. User instructions win.
 - Starting with 0.1.40 the dashboard calls `/api/status?discovery=0`
   while station setup is closed. Skip discovery snapshot allocations on that
   path and preserve the response shape and scan state. Keep the default full
-  status response for existing API callers and for the open setup panel.
+  status response for existing API callers. In the 0.1.79 dashboard trial
+  poll compact discovery metadata even with setup open. Fetch the full
+  list once per completed scan timestamp when open, including empty lists.
+  Clear the browser cache on logout. Retry a failed list fetch on the next
+  poll without dropping the compact status. EN/DE account, polling, V1,
+  rename, demo and gzip dashboard browser tests passed.
+  The owner-approved C3 SuperMini WLAN update from 0.1.78 to the
+  isolated 0.1.79 build succeeded on the first attempt in 54.4 s.
+  Login, the dashboard payload, 16 assignments, four reachable stations,
+  paired Matter and previous slot 0.1.78 were verified. Live Chromium
+  at 390 px observed one full discovery request for four results and
+  none during two subsequent polls with setup open. At 51 s uptime
+  there were seven failed 2,312-byte requests and zero DMA failures
+  or BLE guard refusals. Peak heap savings were not measured.
+  A later 77-second 0.1.79 SuperMini check completed 18 test GETs
+  and nine counter reads. Of 20 new allocation failures, 19 coincided
+  with HTTP. The BLE guard recorded none. Boundary reads also generate
+  HTTP traffic. See docs/VALIDATION.md for attribution limits.
+  Isolated C3 SuperMini 0.1.80 diagnostic only. Authenticated status
+  with memory=2 separates dashboard, compact, full and probe transfers
+  from remaining activity. Rows record total failures, 2,312-byte
+  failures, DMA failures, calls and elapsed ms. Outside contains only
+  the three failure counts. These are timing correlations. Native tests,
+  package checks and host replay passed. App 1,936,400 bytes, static
+  RAM 54,424 bytes. Owner-approved SuperMini WLAN OTA from 0.1.79
+  succeeded in 54.4 seconds. Login, previous slot, dashboard bytes,
+  16 assignments, paired Matter and four reachable stations passed.
+  The short test counted 12 failed 2,312-byte requests, nine during
+  full status, two during compact status and one outside measured
+  transfers. No DMA failures or BLE guard refusals were observed.
+  Keep the 0.1.80 probe out of releases.
+  Isolated 0.1.81 C3 SuperMini trial retains the probe and changes
+  only the full status writer from 512 to 256 bytes. The 16-station,
+  16-result fixture produced identical 10,231-byte responses. Native
+  sanitizer checks, ELF guards, package checksums and OTA replay passed.
+  App 1,935,920 bytes, static RAM 54,424 bytes. Owner-approved SuperMini
+  OTA disconnected at 14 and 18 ms per 512 bytes, then succeeded in
+  32.1 s at 5 ms. Login, previous slot 0.1.80, dashboard, 16 assignments,
+  four reachable stations and paired Matter passed. Six full responses
+  took 5,761 ms with 12 failed allocations versus 2,703 ms and nine
+  on 0.1.80. The 256-byte trial was discarded.
+  Isolated 0.1.82 C3 SuperMini trial uses 768-byte full status writes.
+  Native sanitizer tests, byte comparison, package and OTA replay passed.
+  Owner-approved WLAN installation took 31.1 s on the first attempt.
+  Login, dashboard, 16 assignments, four reachable stations, paired
+  Matter and previous slot 0.1.81 passed. Six full transfers took
+  1,213 ms with two allocation failures. Loop minimum was 7,160 bytes.
+  The repeated 0.1.82 run completed all 18 GETs. Six full transfers
+  took 1,957 ms with seven of ten failed allocations. Keep 768-byte
+  writes for C3 full status only. Keep the per-route probe out of
+  releases and preserve the original authenticated memory=1 counters.
+  The local 0.1.83 SuperMini app uses 1,935,200 bytes and 54,344 bytes
+  of static RAM. Owner-approved OTA succeeded in one upload (32.3 s).
+  Login, dashboard, 16 assignments, four reachable stations, paired
+  Matter and previous slot 0.1.82 were verified after reboot. The ELF
+  excludes the probe and memory=2 returns normal status on the device.
   Live status on the C3 SuperMini returned four discovery results in full
   mode and none in compact mode, with the same scan timestamp and stations.
   A passive 0.1.40 check measured a 7,020-byte foreground stack low-water
