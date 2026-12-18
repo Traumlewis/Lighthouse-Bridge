@@ -6,7 +6,7 @@ change. Keep current facts. User instructions win.
 
 ## Current release
 
-- LH-Bridge 0.1.129 uses the native ESP-IDF 5.5.5 build for all 14
+- LH-Bridge 0.1.133 uses the native ESP-IDF 5.5.5 build for all 14
   WebFlasher profiles. This supersedes earlier Arduino release instructions.
   Use tools/build_native_idf.py --release with the pinned IDF and Rust
   toolchains. Keep separate build directories per chip and PSRAM mode.
@@ -16,7 +16,44 @@ change. Keep current facts. User instructions win.
   Sleep for station 1 and two uploads accepted by the new receiver.
   After the pending-image restart test 0.1.129 was available again.
   USB did not capture the probe marker. The standard image was restored
-  and both slots now hold 0.1.129. Remote Mode was excluded.
+  and both slots held 0.1.129 before the next trial. Remote Mode was excluded.
+
+## Native development after 0.1.129
+
+- In 0.1.133 Rust sequences the saved-network startup and the five-second
+  BOOT gesture. A disconnect while joining schedules a retry after one
+  second within the existing 20-second deadline. Keep manual AP setup
+  and Local Mode free of automatic joins. Keep hardware I/O and setup
+  flag writes in the adapter. Do not log wireless credentials.
+  All 14 packages, local Pages, browser and host checks passed.
+  Approved C3 SuperMini WLAN OTA from 0.1.132 rejoined home Wi-Fi,
+  retaining the previous slot, 16 entries and paired Matter. No radio
+  loss was forced. Intermittent HTTP disconnects remain under investigation.
+
+- In the local 0.1.130 trial Rust owns session selection, renewal,
+  eviction and revocation, login checks, HTTP dispatch and radio startup
+  sequencing. The four 56-byte session slots are foreground-only.
+  Keep secret comparisons, credential storage, sockets and SDK calls in
+  the adapter. Never retain borrowed cookie bytes or radio configurations.
+  Build test OTA packages separately from the published release.
+  All 14 packages passed local checks. The C3 SuperMini accepted the
+  approved WLAN update and USB confirmed 0.1.130, but it entered AP+STA
+  recovery without a home IP. After the owner's manual reconnect,
+  authentication, dashboard, configuration, paired Matter and four
+  reachable stations passed. Automatic reconnection remains unverified.
+- Local 0.1.131 presents scan results in an explicit setup selector.
+  Retry empty results up to three times without replacing form inputs.
+  Keep manual SSID entry available. C3 SuperMini accepted the approved
+  OTA from 0.1.130. USB confirmed 0.1.131 and AP+STA recovery again.
+  A later manual setup timed out with no clients. Home Wi-Fi, dashboard,
+  configuration and paired Matter recovered on automatic restart.
+  The owner subsequently reported working setup.
+- In local 0.1.132 keep the network selector inside the Wi-Fi name
+  field. Only the editable SSID is submitted. Preserve manual input
+  during refresh and keep the picker accessible by keyboard.
+  Approved C3 SuperMini WLAN OTA retained 0.1.131. Automatic home
+  reconnection, dashboard, configuration and paired Matter passed.
+  The inline picker still needs a physical setup-mode test.
 
 ## Scope and device authorization
 

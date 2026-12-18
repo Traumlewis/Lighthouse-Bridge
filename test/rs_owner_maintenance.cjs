@@ -6,7 +6,7 @@ for(const lang of ['en','de'])for(const width of [1280,390,320]){
  const page=await browser.newPage({viewport:{width,height:1100}}),calls=[],errors=[];
  let signed=false,room='',rejectRoom=false,rejectMaintenance=false,restarting=false,restartProbes=0;
  const account={password_required:false,alexa_protocol:'matter',network_mode:'home',matter_ready:true,api_key:'111111111111111111111111',setup_ssid:'Example-Bridge',hostname:'example'};
- const status={version:'0.1.129',network_mode:'home',wifi_connected:true,alexa_protocol:'matter',matter_ready:true,matter_paired:true,stations:[],discovered:[]};
+ const status={version:'0.1.133',network_mode:'home',wifi_connected:true,alexa_protocol:'matter',matter_ready:true,matter_paired:true,stations:[],discovered:[]};
  const snapshot={version:1,room_name:'Backup <VR>',device_name:'demo-bridge',buttons:[{pin:44,action:'all_on'},{pin:-1,action:'disabled'}],
   stations:[{id:1,name:'Backup Station',mac:'02:00:00:00:00:01',off_state:'sleep',alexa_compat:false}]};
  page.on('pageerror',e=>errors.push(e.message));await page.route('http://bridge.test/**',route=>{

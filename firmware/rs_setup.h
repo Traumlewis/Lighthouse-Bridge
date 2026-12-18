@@ -90,10 +90,17 @@ void home() {
   render(LH_PANEL_START LH_PANEL_BODY "%FORM%" LH_PANEL_END);
 }
 enum class RadioMode:uint8_t {Saved,Local,Setup,Join};
-enum class RadioOp:uint8_t {Manual,Disconnect,Dual,Configure,Start,ConnectSaved,Ram,ClearScan,Connect};
+enum class RadioOp:uint8_t {Manual,Disconnect,Dual,Configure,Start,ConnectSaved,Ram,ClearScan,Connect,StartSaved};
 extern "C" bool lh_wifi_radio(RadioMode,const Credentials*,bool (*)(RadioOp,const Credentials*));
 static bool radio(RadioOp op,const Credentials* creds) {
   switch(op) {
+    case RadioOp::StartSaved:
+#ifdef LH_NATIVE_IDF
+      WiFi.startSavedJoin();
+#else
+      WiFi.setAutoReconnect(false);
+#endif
+      return true;
     case RadioOp::Manual: WiFi.setAutoReconnect(false);return true;
     case RadioOp::Disconnect: WiFi.disconnect(false,false);return true;
     case RadioOp::Dual: return WiFi.mode(WIFI_AP_STA);

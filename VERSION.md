@@ -1,5 +1,11 @@
 # Version history
 
+## LH-Bridge 0.1.133
+
+- Retry interrupted home Wi-Fi joins within the existing 20-second startup window.
+- Choose a network in the Wi-Fi name field. Retry empty scans and preserve manual entries.
+- Move session management, HTTP dispatch, Wi-Fi sequencing and setup button timing into Rust.
+
 ## Native ESP-IDF and Rust — LH-Bridge 0.1.129
 
 - Build all 14 profiles with ESP-IDF NimBLE and Rust request handling, configuration and BLE scheduling.

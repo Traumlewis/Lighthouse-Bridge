@@ -5,8 +5,12 @@ constexpr char kRsWifiPortalPage[] = R"LHPAGE(<!doctype html><html lang="en"><he
 constexpr char kHomeForm[] = R"LHFORM(<h1 data-portal-de="Heim-WLAN">Home Wi-Fi</h1>
 <form action="/wifisave" method="post">
 <input type="hidden" name="token" value="%TOKEN%">
-<label><span data-portal-de="WLAN-Name">Wi-Fi name</span><input name="s" required maxlength="32" list="networks" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-<datalist id="networks">%NETWORKS%</datalist>
+<label for="ssid" data-portal-de="WLAN-Name">Wi-Fi name</label>
+<div class="ssid-field">
+<input id="ssid" name="s" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+<select id="networks" aria-label="Available networks" hidden><option value="" data-portal-de="Netzwerk auswählen">Choose a network</option>%NETWORKS%</select>
+</div>
+<small id="scan-status" role="status"></small>
 <label><span data-portal-de="Passwort">Password</span><input name="p" type="password" maxlength="64" autocomplete="new-password"></label>
 <button data-portal-de="Verbinden und speichern">Connect and save</button></form>
 <p><a href="/wifi" data-portal-de="Netzwerke aktualisieren">Refresh networks</a></p>)LHFORM";

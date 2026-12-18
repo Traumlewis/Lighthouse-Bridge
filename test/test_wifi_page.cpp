@@ -58,7 +58,7 @@ int main() {
     out.clear();
     if(form) {
       limit+=3;
-      replace(expected,"</datalist>","net</datalist>");
+      replace(expected,"</select>","net</select>");
       assert(lh_wifi_page(&page,&out,append,scan)==limit-3 && out==expected && scans==2);
     }
   }

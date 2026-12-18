@@ -1,5 +1,120 @@
 # Firmware validation
 
+## Saved Wi-Fi startup and release checks (0.1.133)
+
+The initial connection used to disable automatic reconnect until the
+dashboard started. A disconnect during that interval could leave the
+station waiting for the setup timeout. The Rust event handler schedules
+a foreground retry after one second. Obtaining an IP cancels the retry.
+Manual setup cancels it before disconnecting. The 20-second deadline
+is unchanged. The earlier RF disconnect reason remains unknown.
+
+Both Rust suites passed 31 tests each, including boot button timing,
+timer rollover, retry cancellation and post-join disconnection. The
+native comparison suite, GPIO and OTA target tests, 14 package replays,
+Pages assembly and 32 Python tests passed. Free space per OTA slot
+ranges from 278,416 bytes on XIAO C6 to 426,016 on XIAO C3 and C3-Zero.
+
+| SuperMini | 0.1.85 app | 0.1.133 app | 0.1.85 static RAM | 0.1.133 static RAM |
+|---|---:|---:|---:|---:|
+| C3 | 1,935,200 | 1,540,096 | 54,344 | 36,968 |
+| C6 | 1,924,352 | 1,687,280 | 53,620 | 42,880 |
+
+Values are bytes. The baseline uses the Arduino comparison builds,
+including the original C3 recovery implementation. Native RAM counts
+the linked DRAM data and BSS sections. SDK, radio stack and application
+changes all contribute to this comparison. Static data excludes runtime
+allocations and task stacks. Against 0.1.129 the C3 app grew 2,336 bytes
+and C6 grew 2,432 bytes.
+
+The browser suite passed with the classic ESP32 dashboard fixture.
+The C3 SuperMini accepted 0.1.133 over Wi-Fi in 42.7 seconds. It rejoined
+the home network automatically, with Matter ready and paired. The previous
+slot showed 0.1.132. Neither a forced disconnect nor a fresh commissioning
+was attempted. One successful boot does not establish retry reliability.
+
+Some HTTP connections closed before returning a response, including
+the first post-boot status request. Fifteen subsequent public login reads
+returned HTTP 200. A full pass with GET retries logged one dropped status
+request at 777 ms. It verified login, API restrictions, logout and cookie
+revocation, the exact dashboard, the configuration digest, 16 entries,
+four reachable stations and paired Matter. Median free heap over ten
+samples was 51,800 bytes versus 51,652 on 0.1.132. No allocation failures
+or BLE memory refusals were reported. Uptime differed. The HTTP cause
+remains open and the test harness retries are not firmware changes.
+A final full pass with retries disabled succeeded with 51,768 bytes
+median free heap and no reported allocation failures.
+
+## Inline Wi-Fi selection (0.1.132 trial)
+
+The owner reported working setup on 0.1.131. The next local trial
+combines manual entry and a native selector in one visible field.
+Playwright checked the editable region and selector hit area, selection
+after a manual edit, delayed results and refresh with both fields filled.
+English and German passed at 320, 390 and 1280 pixels. The new selector
+has only been tested in Chromium. Approved C3 SuperMini OTA took 48.9 s
+and retained 0.1.131. After automatic reconnection at this boot, HTTP
+confirmed 0.1.132, dashboard bytes, configuration, 16 entries, four
+reachable stations and paired Matter at about 25 seconds uptime.
+
+## Setup network selection (0.1.131 trial)
+
+The owner reported a blank network list on 0.1.130. An in-progress
+scan can render an empty list and the old form only offered browser
+datalist suggestions. The new selector reads completed results and
+retries empty lists at 2.2-second intervals, up to three requests.
+Playwright passed English and German at 320, 390 and 1280 pixels.
+Two simulated empty responses followed by results and a manual refresh
+preserved both input fields. Actual RF scanning remains untested.
+
+The C3 SuperMini package passed replay and slot checks with 426,352
+bytes free per slot. The approved OTA from 0.1.130 took 57.2 seconds.
+USB confirmed 0.1.131 in station mode at 13 seconds with no IP, then
+AP+STA recovery at 29 seconds. The configured mode remained home.
+The USB last_reason field tracks clients leaving the setup AP and
+cannot diagnose the bridge's own connection to the router.
+
+During a later explicit setup, USB reported AP+STA, the expected SSID,
+channel 1 and zero joins. The owner could not see the SSID. After the
+180-second timeout and automatic restart the bridge joined home Wi-Fi.
+Dashboard bytes, configuration, 16 entries, four reachable stations,
+paired Matter and fallback slot 0.1.130 were verified. USB configuration
+does not establish that the AP transmitted beacons.
+
+## Native sessions, request dispatch and Wi-Fi (0.1.130 trial)
+
+The native session table holds four 48-character hex tokens with a
+terminator, timestamp and two flags. On ESP32 this uses 224 static
+bytes instead of 80 plus dynamic token buffers. Cookie lookup borrows
+the request and checks the existing remembered-token digest on misses.
+Credentials, hashes and the saved record format stay unchanged. Rust
+selects login checks and dispatches validated requests only after the
+parser releases its stack buffer. Radio startup, address configuration,
+DHCP and reconnect handling use synchronous SDK operations. The
+event thread shares only the atomic station link state.
+
+The 0.1.129 baseline timed out once connecting during a burst of
+requests. With 450 ms spacing, the session and HTTP checks passed.
+Ten detailed status reads interleaved with five dashboard reloads
+reported a median of 51,578 free heap bytes. The device had been up
+for nearly an hour. Compare samples as observations, since uptime
+and radio activity differ.
+
+Both Rust runs passed 29 tests each. All 14 trial packages passed
+local verification. The C3 SuperMini image uses 1,538,912 bytes
+(+1,152), leaving 427,168 bytes per slot. The approved WLAN upload
+returned HTTP 200 after 40.6 seconds. USB confirmed 0.1.130 and the
+saved home mode, with no station connection, mode 3, setup_boot false
+and no IP at 85 seconds. Matter was inactive in recovery. The initial
+join failure reason is unknown. Only explicit setup has a timed exit.
+
+After manual reconnection by the owner the C3 reported 0.1.129 in the
+other slot. The dashboard, login, API access checks, session revocation,
+export digest, 16 assignments and paired Matter passed. Ten samples
+showed four reachable stations, median free heap 51,798 bytes, zero
+allocation failures and zero BLE memory refusals. The 220-byte median
+difference is too small to infer an improvement across different uptimes.
+
 ## WebFlasher release checks (0.1.129)
 
 All 14 native profiles passed local WebFlasher assembly, image layout

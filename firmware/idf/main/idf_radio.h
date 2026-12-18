@@ -24,7 +24,7 @@ constexpr auto ARDUINO_EVENT_WIFI_AP_START = WIFI_EVENT_AP_START,
                ARDUINO_EVENT_WIFI_AP_STACONNECTED = WIFI_EVENT_AP_STACONNECTED,
                ARDUINO_EVENT_WIFI_AP_STADISCONNECTED = WIFI_EVENT_AP_STADISCONNECTED;
 
-enum class LinkEvent : uint8_t { GotIp, LostIp, Disconnected, Auto, Manual, ScanStart, ScanStop, Failed, Poll };
+enum class LinkEvent : uint8_t { GotIp, LostIp, Disconnected, Auto, Manual, ScanStart, ScanStop, Failed, Poll, StartSaved };
 extern "C" uint8_t lh_network_event(LinkEvent,uint32_t);
 extern "C" uint32_t lh_network_state();
 extern "C" uint8_t lh_network_mode(bool,bool,bool);
@@ -32,13 +32,39 @@ extern "C" uint16_t lh_network_change(bool,bool,bool,bool,bool,bool,bool,bool);
 extern "C" bool lh_network_submit(bool,bool,bool,bool);
 extern "C" bool lh_network_persist(bool,void*,bool(*)(void*,uint8_t));
 
+enum class RadioStep : uint8_t {
+  Stop, SetMode, Start, ConfigureStation, Connect, StopDhcp, SetIp, StartDhcp,
+  Ram, ConfigureAp, Ipv6, Disconnect
+};
+using RadioCall = bool (*)(void*, RadioStep, void*);
+extern "C" bool lh_radio_sequence(uint8_t,void*,void*,RadioCall);
+extern "C" void lh_radio_event(LinkEvent,uint32_t,void*,RadioCall,uint32_t(*)());
+
 class Radio {
   esp_netif_t *sta = nullptr, *ap = nullptr;
+  static bool sdk(void* ctx, RadioStep op, void* data) {
+    auto& r = *static_cast<Radio*>(ctx);
+    switch (op) {
+      case RadioStep::Stop:
+        esp_wifi_stop();
+        r.link(LinkEvent::LostIp);
+        return true;
+      case RadioStep::SetMode: return esp_wifi_set_mode(*static_cast<wifi_mode_t*>(data)) == ESP_OK;
+      case RadioStep::Start: return esp_wifi_start() == ESP_OK;
+      case RadioStep::ConfigureStation: return esp_wifi_set_config(WIFI_IF_STA, static_cast<wifi_config_t*>(data)) == ESP_OK;
+      case RadioStep::Connect: return esp_wifi_connect() == ESP_OK;
+      case RadioStep::StopDhcp: return esp_netif_dhcps_stop(r.ap) == ESP_OK;
+      case RadioStep::SetIp: return esp_netif_set_ip_info(r.ap, static_cast<esp_netif_ip_info_t*>(data)) == ESP_OK;
+      case RadioStep::StartDhcp: return esp_netif_dhcps_start(r.ap) == ESP_OK;
+      case RadioStep::Ram: return esp_wifi_set_storage(WIFI_STORAGE_RAM) == ESP_OK;
+      case RadioStep::ConfigureAp: return esp_wifi_set_config(WIFI_IF_AP, static_cast<wifi_config_t*>(data)) == ESP_OK;
+      case RadioStep::Ipv6: return r.enableIPv6();
+      case RadioStep::Disconnect: return esp_wifi_disconnect() == ESP_OK;
+    }
+    return false;
+  }
   void link(LinkEvent e) {
-    auto action=lh_network_event(e,millis());
-    if (action==1) enableIPv6();
-    if (action==2 && esp_wifi_connect()!=ESP_OK)
-      lh_network_event(LinkEvent::Failed,millis());
+    lh_radio_event(e, millis(), this, sdk, []()->uint32_t { return millis(); });
   }
   void (*notify)(wifi_event_t, arduino_event_info_t) = nullptr;
   std::unique_ptr<wifi_ap_record_t[]> records;
@@ -68,6 +94,7 @@ class Radio {
 public:
   void onEvent(void (*handler)(wifi_event_t, arduino_event_info_t)) { notify = handler; }
   void setAutoReconnect(bool enable) { link(enable?LinkEvent::Auto:LinkEvent::Manual); }
+  void startSavedJoin() { link(LinkEvent::StartSaved); }
   void poll() { if (lh_network_state()&4) link(LinkEvent::Poll); }
   void persistent(bool flash) {
     ESP_ERROR_CHECK(esp_wifi_set_storage(flash ? WIFI_STORAGE_FLASH : WIFI_STORAGE_RAM));
@@ -93,13 +120,7 @@ public:
     // Stop a failed station before entering setup. Do not start a default
     // AP while the password and IP settings are still being prepared.
     const auto plan=lh_network_mode(getMode()==WIFI_STA,m==WIFI_AP_STA,m==WIFI_STA);
-    if (plan&1) {
-      esp_wifi_stop();
-      link(LinkEvent::LostIp);
-    }
-    if (esp_wifi_set_mode(m) != ESP_OK)
-      return false;
-    return !(plan&2) || esp_wifi_start() == ESP_OK;
+    return lh_radio_sequence(plan, this, &m, sdk);
   }
   bool setHostname(const char *name) { return esp_netif_set_hostname(sta, name) == ESP_OK; }
   bool enableIPv6() { return esp_netif_create_ip6_linklocal(sta) == ESP_OK; }
@@ -114,28 +135,25 @@ public:
     snprintf(buf, sizeof buf, "%02X:%02X:%02X:%02X:%02X:%02X", MAC2STR(mac));
     return String(buf);
   }
-  int begin() { return esp_wifi_connect() == ESP_OK ? 0 : WL_CONNECT_FAILED; }
+  int begin() { return lh_radio_sequence(7, this, nullptr, sdk) ? 0 : WL_CONNECT_FAILED; }
   int begin(const char *name, const char *password) {
     wifi_config_t cfg{};
     memcpy(cfg.sta.ssid, name, strnlen(name, sizeof(cfg.sta.ssid)));
     memcpy(cfg.sta.password, password, strnlen(password, sizeof(cfg.sta.password)));
     cfg.sta.threshold.authmode = *password ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
     cfg.sta.pmf_cfg.capable = true;
-    return esp_wifi_set_config(WIFI_IF_STA, &cfg) == ESP_OK ? begin() : WL_CONNECT_FAILED;
+    return lh_radio_sequence(4, this, &cfg, sdk) ? 0 : WL_CONNECT_FAILED;
   }
   void disconnect(bool, bool) {
     link(LinkEvent::LostIp);
-    esp_wifi_disconnect();
+    lh_radio_sequence(8, this, nullptr, sdk);
   }
   bool softAPConfig(IPAddress address, IPAddress gateway, IPAddress mask) {
     esp_netif_ip_info_t net{};
     net.ip.addr = address;
     net.gw.addr = gateway;
     net.netmask.addr = mask;
-    esp_netif_dhcps_stop(ap);
-    if (esp_netif_set_ip_info(ap, &net) != ESP_OK)
-      return false;
-    return esp_netif_dhcps_start(ap) == ESP_OK;
+    return lh_radio_sequence(5, this, &net, sdk);
   }
   bool softAP(const char *name, const char *password, int channel, bool hidden, int clients) {
     wifi_config_t cfg{};
@@ -146,8 +164,7 @@ public:
     cfg.ap.channel = channel;
     cfg.ap.max_connection = clients;
     cfg.ap.ssid_hidden = hidden;
-    return esp_wifi_set_storage(WIFI_STORAGE_RAM) == ESP_OK &&
-           esp_wifi_set_config(WIFI_IF_AP, &cfg) == ESP_OK && esp_wifi_start() == ESP_OK;
+    return lh_radio_sequence(6, this, &cfg, sdk);
   }
   unsigned softAPgetStationNum() {
     wifi_sta_list_t list{};

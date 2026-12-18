@@ -141,7 +141,17 @@ bool usingLocalWifi() {
   return localWifiMode;
 }
 IPAddress bridgeAddress() { return usingLocalWifi() ? WiFi.softAPIP() : WiFi.localIP(); }
+#ifdef LH_NATIVE_IDF
+struct WebSession { uint32_t seen; char token[49]; bool bootstrap, remembered; };
+static_assert(sizeof(WebSession)==56 && offsetof(WebSession,bootstrap)==53, "Rust session layout");
+extern "C" int8_t lh_session_store(WebSession*,uint32_t,const char*,size_t,bool,bool);
+extern "C" void lh_session_clear(WebSession*,int);
+extern "C" int8_t lh_session_lookup(WebSession*,uint32_t,const char*,size_t,bool,
+                                    bool(*)(const char*,const char*),bool(*)(const char*));
+extern "C" uint16_t lh_web_login(LoginLimit*,uint32_t,bool,bool,void*,bool(*)(void*,uint8_t),uint32_t(*)());
+#else
 struct WebSession { String token; uint32_t seen = 0; bool bootstrap = false, remembered = false; };
+#endif
 WebSession sessions[4];
 LoginLimit loginLimit;
 bool servicesStarted = false;
@@ -240,13 +250,12 @@ void sendJson(int code, const JsonDocument& doc) {
   if (!writeJsonDocument(doc,writer)) server.client().stop();
 }
 #include "rs_reply.h"
-String sessionHash(const String& token) {
-  if (token.length()!=48) return "";
+String sessionDigest(const char* token) {
   mbedtls_sha256_context context;
   uint8_t digest[32];
   mbedtls_sha256_init(&context);
   const bool hashed = LH_SHA_START(&context,0)==0 &&
-    LH_SHA_UPDATE(&context,reinterpret_cast<const uint8_t*>(token.c_str()),token.length())==0 &&
+    LH_SHA_UPDATE(&context,reinterpret_cast<const uint8_t*>(token),48)==0 &&
     LH_SHA_FINISH(&context,digest)==0;
   mbedtls_sha256_free(&context);
   if (!hashed) return "";
@@ -254,6 +263,26 @@ String sessionHash(const String& token) {
   for (unsigned i=0;i<sizeof digest;++i) snprintf(hex+2*i,3,"%02x",digest[i]);
   return hex;
 }
+String sessionHash(const String& token) {
+  return token.length()==48 ? sessionDigest(token.c_str()) : String();
+}
+#ifdef LH_NATIVE_IDF
+int storeWebSession(const String& token, bool bootstrap, bool remembered) {
+  return lh_session_store(sessions,millis(),token.c_str(),token.length(),bootstrap,remembered);
+}
+int sessionIndex() {
+  const auto& cookies = server.header("Cookie");
+  return lh_session_lookup(sessions,millis(),cookies.c_str(),cookies.length(),
+    webHash.length() && rememberedSessionHash.length(),
+    [](const char* a,const char* b) {
+      volatile uint8_t difference=0;
+      for (unsigned i=0;i<48;++i) difference |= a[i]^b[i];
+      return difference==0;
+    },
+    [](const char* token) { return equalSecret(rememberedSessionHash,sessionDigest(token)); });
+}
+void clearSessions(int index=-1) { lh_session_clear(sessions,index); }
+#else
 unsigned storeWebSession(const String& token,bool bootstrap,bool remembered) {
   uint32_t seen[4];
   uint8_t occupiedMask=0;
@@ -285,6 +314,11 @@ int sessionIndex() {
   }
   return -1;
 }
+void clearSessions(int index=-1) {
+  if (index<0) { for (auto& s:sessions) s.token=""; }
+  else sessions[index].token="";
+}
+#endif
 void issueSession(bool bootstrap, const String& token, bool remembered=false) {
   storeWebSession(token,bootstrap,remembered);
   server.sendHeader("Set-Cookie", "LHSESSION=" + token +
@@ -866,7 +900,10 @@ void configureMaintenanceRoutes() {
     if (!esp_ota_get_next_update_partition(nullptr)) { fail(409, "OTA_UNAVAILABLE"); return; }
     { Lock lock; if (otaPrepared || blePaused || occupied(false)) { fail(409, "BLE_BUSY"); return; }
       blePaused = true; otaPrepared = true; }
-    otaToken = randomHex(24); otaOwner = sessions[sessionIndex()].token;
+    const int owner=sessionIndex();
+    if (owner<0) { cancelOta("LOGIN_REQUIRED"); fail(401,"LOGIN_REQUIRED"); return; }
+    otaToken = randomHex(24); otaOwner = sessions[owner].token;
+    if (otaToken.length()!=48 || otaOwner.length()!=48) { cancelOta("OUT_OF_MEMORY"); fail(503,"OUT_OF_MEMORY"); return; }
     otaPreparedAt = millis(); otaError = ""; otaSucceeded = false; otaRequestAuthorized = false;
     StaticJsonDocument<256> doc; doc["token"] = otaToken; doc["ready"] = !bleActive;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
@@ -944,21 +981,25 @@ bool replaceWebSession(const String& salt,const String& hash,bool enabled,
     return false;
   webSalt=salt;webHash=hash;webUsernameEnabled=enabled;webUsername=name;
   rememberedSessionHash=digest;
-  for (auto& session : sessions) session.token="";
+  clearSessions();
   issueSession(false,token,remember);
   return true;
 }
 
 #ifdef LH_NATIVE_IDF
 static bool authorizeRoute(uint8_t policy) {
-  // The upload callback validates the owner and token before any flash write.
-  if (policy==8) return true;
-  int index=(policy&3)?sessionIndex():-1;
-  uint8_t session=index<0?0:sessions[index].bootstrap?1:2;
-  bool key=index<0 && (policy&3)==1 && accessKey.length() && equalSecret(server.header("X-API-Key"),accessKey);
-  bool json=(policy&4)!=0;
-  auto code=lh_api_access(policy,session,key,json && requestOriginMatches(),
-                          json && server.header("Content-Type").startsWith("application/json"));
+  int index=-1;
+  auto code=lh_api_credentials(policy,&index,[](void* context,uint8_t field) {
+    auto& session=*static_cast<int*>(context);
+    switch (field) {
+      case 0: session=sessionIndex(); return session>=0;
+      case 1: return session>=0 && sessions[session].bootstrap;
+      case 2: return accessKey.length() && equalSecret(server.header("X-API-Key"),accessKey);
+      case 3: return requestOriginMatches();
+      case 4: return server.header("Content-Type").startsWith("application/json");
+      default: return false;
+    }
+  });
   if (!code) return true;
   fail(code,code==428?"PASSWORD_REQUIRED":code==403?"ORIGIN_DENIED":
             code==415?"JSON_REQUIRED":"LOGIN_REQUIRED");
@@ -1091,6 +1132,19 @@ void configureRoutes() {
 #endif
     StaticJsonDocument<512> doc;
     if (!readBody(doc)) return;
+#ifdef LH_NATIVE_IDF
+    const bool bootstrap = !webHash.length();
+    auto status = lh_web_login(&loginLimit,millis(),bootstrap,webUsernameEnabled,&doc,
+      [](void* context,uint8_t op) {
+        auto& body=*static_cast<StaticJsonDocument<512>*>(context);
+        if (op==0) return body["username"].is<const char*>() && equalSecret(body["username"].as<String>(),webUsername);
+        if (!body["password"].is<const char*>()) return false;
+        const auto password=body["password"].as<String>();
+        return password.length()<=128 && (op==1 ? equalSecret(password,accessKey) :
+                                           equalSecret(passwordHash(password,webSalt),webHash));
+      }, []()->uint32_t { return millis(); });
+    if (status!=200) { fail(status,status==429?"LOGIN_THROTTLED":"LOGIN_FAILED"); return; }
+#else
     if (lh_login_blocked(&loginLimit,millis())) { fail(429, "LOGIN_THROTTLED"); return; }
     const String password = doc["password"].as<String>();
     const bool bootstrap = !webHash.length();
@@ -1102,6 +1156,7 @@ void configureRoutes() {
     if (!valid) {
       fail(401, "LOGIN_FAILED"); return;
     }
+#endif
     const String token=randomHex(24);
     if (token.length()!=48) { fail(503,"OUT_OF_MEMORY"); return; }
     issueSession(bootstrap,token);
@@ -1190,7 +1245,7 @@ void configureRoutes() {
       if (!saveWebAccount(webSalt,webHash,webUsernameEnabled,webUsername,"")) { fail(500,"SAVE_FAILED"); return; }
       rememberedSessionHash="";
     }
-    if (index>=0) sessions[index].token="";
+    if (index>=0) clearSessions(index);
     server.sendHeader("Set-Cookie", "LHSESSION=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
     StaticJsonDocument<64> doc; doc["logged_out"] = true; sendJson(200, doc);
   });
@@ -1323,7 +1378,7 @@ void processSerial() {
       case 4:
         prefs.remove("web_auth"); webSalt = ""; webHash = ""; rememberedSessionHash = "";
         webUsernameEnabled = false; webUsername = "";
-        for (auto& session : sessions) session.token = "";
+        clearSessions();
         Serial.println("LH_PASSWORD_RESET");break;
     }
   }
@@ -1507,6 +1562,7 @@ void setup() {
   setupWifi::begin(networkStart);
 }
 
+extern "C" bool lh_setup_hold(uint32_t*,bool,uint32_t);
 void loop() {
 #ifdef LH_NATIVE_IDF
   WiFi.poll();
@@ -1535,16 +1591,13 @@ void loop() {
     }
   }
   static uint32_t pressedAt = 0;
-  if (digitalRead(LH_BOOT_PIN) == LOW) {
-    if (!pressedAt) pressedAt = millis();
-    if (millis() - pressedAt >= 5000) {
-      Lock lock;
-      if (!otaPrepared && !occupied()) {
-        if (!portalRequested && !restartPending && requestWifiSetup(prefs)) { blePaused = true; portalRequested = true; }
-        else if (!portalRequested && !restartPending) Serial.println("WIFI_SETUP_FLAG_SAVE_FAILED");
-      }
+  if (lh_setup_hold(&pressedAt,digitalRead(LH_BOOT_PIN)==LOW,millis())) {
+    Lock lock;
+    if (!otaPrepared && !occupied() && !portalRequested && !restartPending) {
+      if (requestWifiSetup(prefs)) { blePaused = true; portalRequested = true; }
+      else Serial.println("WIFI_SETUP_FLAG_SAVE_FAILED");
     }
-  } else pressedAt = 0;
+  }
   if (portalRequested && !bleActive) {
     portalRequested = false;
     // Reboot frees the initialized radio/protocol heaps before opening setup.

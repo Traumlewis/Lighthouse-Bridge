@@ -510,3 +510,234 @@ pub extern "C" fn lh_upload_raw_valid(
             .checked_sub(header)
             .is_some_and(|n| n >= 288 && n <= capacity)
 }
+
+// Owned by the HTTP task. No cookie slice or callback is retained.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Session {
+    seen: u32,
+    token: [u8; 49],
+    bootstrap: bool,
+    remembered: bool,
+}
+const EMPTY_SESSION: Session = Session {
+    seen: 0,
+    token: [0; 49],
+    bootstrap: false,
+    remembered: false,
+};
+const _: () = assert!(core::mem::size_of::<Session>() == 56);
+
+fn store(
+    table: &mut [Session; 4],
+    now: u32,
+    token: &[u8],
+    bootstrap: bool,
+    remembered: bool,
+) -> i8 {
+    if token.len() != 48 || !token.iter().all(u8::is_ascii_hexdigit) || (bootstrap && remembered) {
+        return -1;
+    }
+    let mut occupied = 0;
+    let mut seen = [0; 4];
+    for (i, s) in table.iter().enumerate() {
+        seen[i] = s.seen;
+        if s.token[0] != 0 {
+            occupied |= 1 << i;
+        }
+    }
+    let i = lh_session_slot(now, &seen, occupied) as usize;
+    let slot = &mut table[i];
+    slot.token[..48].copy_from_slice(token);
+    slot.token[48] = 0;
+    slot.seen = now;
+    slot.bootstrap = bootstrap;
+    slot.remembered = remembered;
+    i as i8
+}
+#[no_mangle]
+pub unsafe extern "C" fn lh_session_store(
+    table: &mut [Session; 4],
+    now: u32,
+    token: *const u8,
+    len: usize,
+    bootstrap: bool,
+    remembered: bool,
+) -> i8 {
+    if token.is_null() || len != 48 {
+        return -1;
+    }
+    store(
+        table,
+        now,
+        core::slice::from_raw_parts(token, len),
+        bootstrap,
+        remembered,
+    )
+}
+#[no_mangle]
+pub extern "C" fn lh_session_clear(table: &mut [Session; 4], index: i32) {
+    if index == -1 {
+        table.fill(EMPTY_SESSION);
+    } else if let Some(slot) = table.get_mut(index as usize) {
+        *slot = EMPTY_SESSION;
+    }
+}
+
+#[no_mangle]
+#[inline(never)]
+pub unsafe extern "C" fn lh_session_lookup(
+    table: &mut [Session; 4],
+    now: u32,
+    cookies: *const u8,
+    len: usize,
+    can_restore: bool,
+    compare: extern "C" fn(*const u8, *const u8) -> bool,
+    verify: extern "C" fn(*const u8) -> bool,
+) -> i8 {
+    let (mut pos, mut start, mut end) = (0, 0, 0);
+    while lh_next_session(cookies, len, &mut pos, &mut start, &mut end) {
+        if end - start != 48 {
+            continue;
+        }
+        let token = core::slice::from_raw_parts(cookies.add(start), 48);
+        if !token.iter().all(u8::is_ascii_hexdigit) {
+            continue;
+        }
+        for (i, s) in table.iter_mut().enumerate() {
+            if s.token[0] != 0
+                && compare(s.token.as_ptr(), token.as_ptr())
+                && lh_session_fresh(now, s.seen)
+            {
+                s.seen = now;
+                return i as i8;
+            }
+        }
+        if can_restore && verify(token.as_ptr()) {
+            return store(table, now, token, false, true);
+        }
+    }
+    -1
+}
+
+// Verify expensive credentials only after the throttle and username checks.
+#[no_mangle]
+pub extern "C" fn lh_web_login(
+    limit: &mut LoginLimit,
+    now: u32,
+    bootstrap: bool,
+    username_required: bool,
+    ctx: *mut core::ffi::c_void,
+    verify: extern "C" fn(*mut core::ffi::c_void, u8) -> bool,
+    clock: extern "C" fn() -> u32,
+) -> u16 {
+    if lh_login_blocked(limit, now) {
+        return 429;
+    }
+    let valid = (bootstrap || !username_required || verify(ctx, 0))
+        && verify(ctx, if bootstrap { 1 } else { 2 });
+    lh_login_result(limit, valid, clock());
+    if valid {
+        200
+    } else {
+        401
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    extern "C" fn matches(a: *const u8, b: *const u8) -> bool {
+        unsafe { core::slice::from_raw_parts(a, 48) == core::slice::from_raw_parts(b, 48) }
+    }
+    extern "C" fn remember(token: *const u8) -> bool {
+        unsafe { core::slice::from_raw_parts(token, 48) == [b'f'; 48] }
+    }
+    fn lookup(t: &mut [Session; 4], now: u32, cookies: &[u8], restore: bool) -> i8 {
+        unsafe {
+            lh_session_lookup(
+                t,
+                now,
+                cookies.as_ptr(),
+                cookies.len(),
+                restore,
+                matches,
+                remember,
+            )
+        }
+    }
+    #[test]
+    fn rotation_expiration_restore_and_revoke() {
+        let mut t = [EMPTY_SESSION; 4];
+        assert_eq!(store(&mut t, 0, &[b'a'; 47], false, false), -1);
+        assert_eq!(store(&mut t, 0, &[b'a'; 48], true, true), -1);
+        for i in 0..4u8 {
+            assert_eq!(
+                store(
+                    &mut t,
+                    u32::MAX - 4 + i as u32,
+                    &[b'a' + i; 48],
+                    i == 0,
+                    false
+                ),
+                i as i8
+            );
+        }
+        let cookie=b"bad=v; LHSESSION=bad; LHSESSION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; other=3";
+        assert_eq!(lookup(&mut t, 1, cookie, false), 0);
+        assert!(t[0].bootstrap);
+        assert_eq!(store(&mut t, 2, &[b'0'; 48], false, false), 1);
+        assert_eq!(lookup(&mut t, 43_200_001, cookie, false), -1);
+        let saved = b"LHSESSION=ffffffffffffffffffffffffffffffffffffffffffffffff";
+        assert_eq!(lookup(&mut t, 44_000_000, saved, false), -1);
+        let i = lookup(&mut t, 44_000_000, saved, true);
+        assert!(i >= 0 && t[i as usize].remembered && !t[i as usize].bootstrap);
+        lh_session_clear(&mut t, i.into());
+        assert_eq!(lookup(&mut t, 44_000_001, saved, false), -1);
+        lh_session_clear(&mut t, -1);
+        assert!(t
+            .iter()
+            .all(|s| s.token == [0; 49] && !s.remembered && !s.bootstrap));
+    }
+    #[test]
+    fn throttle_precedes_password_check() {
+        extern "C" fn verify(p: *mut core::ffi::c_void, step: u8) -> bool {
+            let state = unsafe { &mut *p.cast::<[u8; 2]>() };
+            state[0] |= 1 << step;
+            state[1] != step
+        }
+        extern "C" fn clock() -> u32 {
+            100
+        }
+        let mut limit = LoginLimit {
+            failures: 0,
+            since: 0,
+        };
+        let mut state = [0u8, 0];
+        let ctx = state.as_mut_ptr().cast();
+        for _ in 0..5 {
+            assert_eq!(
+                lh_web_login(&mut limit, 100, false, true, ctx, verify, clock),
+                401
+            );
+        }
+        assert_eq!(state[0], 1);
+        state = [0, 3];
+        assert_eq!(
+            lh_web_login(&mut limit, 30_099, false, true, ctx, verify, clock),
+            429
+        );
+        assert_eq!(state[0], 0);
+        assert_eq!(
+            lh_web_login(&mut limit, 30_100, true, true, ctx, verify, clock),
+            200
+        );
+        assert_eq!(state[0], 2);
+        state[0] = 0;
+        assert_eq!(
+            lh_web_login(&mut limit, 30_101, false, true, ctx, verify, clock),
+            200
+        );
+        assert_eq!(state[0], 5);
+    }
+}

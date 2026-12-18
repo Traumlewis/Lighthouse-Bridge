@@ -26,6 +26,7 @@ const {createServer}=require('node:http');
   for(const [path,[type,symbol]] of Object.entries(assets)){
    assets[path]=[type,Buffer.from(generated.split(symbol+'[] PROGMEM = {')[1].split('}')[0].split(',').map(Number))];
   }
+  let emptyScans=0;
   http.on('request',(request,response)=>{
    const p=new URL(request.url,'http://127.0.0.1').pathname;
    requests.push({method:request.method,p});
@@ -36,7 +37,7 @@ const {createServer}=require('node:http');
     return;
    }
    response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-   const form=rsSource.match(/R"LHFORM\(([\s\S]*?)\)LHFORM"/)[1].replace('%TOKEN%','synthetic-token').replace('%NETWORKS%','<option value="Example network"></option>');
+   const form=rsSource.match(/R"LHFORM\(([\s\S]*?)\)LHFORM"/)[1].replace('%TOKEN%','synthetic-token').replace('%NETWORKS%',p==='/wifi' && emptyScans>0 && emptyScans-- ? '' : '<option value="Example network"></option>');
    response.end(p==='/local'?confirm:p==='/saved'?saved:p==='/wifi'?'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">'+rsHead+'</head><body><main class="wrap">'+form+'</main></body></html>':p==='/info'||p==='/exit'?'<p>Navigation target</p>':rsRoot);
   });
   await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
@@ -59,9 +60,34 @@ const {createServer}=require('node:http');
    assert.equal(await portal.locator('h1').textContent(),lang==='de'?'Heim-WLAN':'Home Wi-Fi');
    assert.equal(await portal.locator('form[action="/wifisave"]').getAttribute('method'),'post');
    assert.equal(await portal.locator('input[name=token]').inputValue(),'synthetic-token');
-   assert.equal(await portal.locator('#networks option').getAttribute('value'),'Example network');
+   assert.equal(await portal.locator('#networks option').last().textContent(),'Example network');
+   assert.equal(await portal.locator('#networks').getAttribute('aria-label'),lang==='de'?'Verfügbare Netzwerke':'Available networks');
+   assert.ok(await portal.evaluate(()=>{
+    const input=document.querySelector('#ssid').getBoundingClientRect();
+    const picker=document.querySelector('#networks').getBoundingClientRect();
+    return picker.right===input.right && picker.top===input.top && picker.height===input.height &&
+      document.elementFromPoint(input.right-20,input.top+20).id==='networks' &&
+      document.elementFromPoint(input.left+20,input.top+20).id==='ssid';
+   }));
+   await portal.selectOption('#networks','Example network');
+   assert.equal(await portal.inputValue('input[name=s]'),'Example network');
+   if(width===390) await portal.locator('main').screenshot({path:'.pio/wifi-field-'+lang+'.png'});
+   await portal.fill('#ssid','Manual');
+   await portal.selectOption('#networks','Example network');
+   assert.equal(await portal.inputValue('#ssid'),'Example network');
    assert.ok(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
+  emptyScans=2;
+  await portal.goto(setupURL+'/wifi');
+  await portal.fill('input[name=s]','Hidden');
+  await portal.fill('input[name=p]','synthetic');
+  await portal.waitForSelector('#networks:enabled option:nth-child(2)',{state:'attached',timeout:9000});
+  assert.equal(await portal.inputValue('input[name=s]'),'Hidden');
+  assert.equal(await portal.inputValue('input[name=p]'),'synthetic');
+  await portal.click('a[href="/wifi"]');
+  await portal.waitForSelector('#networks:enabled');
+  assert.equal(await portal.inputValue('input[name=s]'),'Hidden');
+  assert.equal(await portal.inputValue('input[name=p]'),'synthetic');
   for(const route of ['/wifi','/info','/exit']){await portal.goto(setupURL+'/');await portal.locator('form[action="'+route+'"] button').click();assert.equal(new URL(portal.url()).pathname,route);}
   for(const path of Object.keys(assets))assert.ok(requests.some(r=>r.p===path));
   assert.equal(requests.some(r=>r.method!=='GET'),false,'presentation and navigation do not change mode');assert.deepEqual(errors,[]);await context.close();

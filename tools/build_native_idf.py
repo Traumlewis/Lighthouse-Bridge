@@ -104,6 +104,7 @@ def verify(build, name, board):
         validate_riscv_register_helpers(symbols)
     linked = (build/'lighthouse.map').read_text()
     required = {'lh_api_route', 'lh_api_access', 'lh_api_header', 'lh_network_event',
+                'lh_session_lookup', 'lh_api_dispatch', 'lh_radio_sequence',
                 'lh_document_parse', 'lh_document_write', 'lh_plan_registry',
                 'lh_queue_target', 'lh_matter_command', 'lh_worker_after_write', 'lh_scan_complete', 'lh_upload_event',
                 'lh_worker_take', 'lh_worker_read_done', 'lh_read_result', 'lh_write_result'}

@@ -114,6 +114,7 @@ pub unsafe extern "C" fn lh_api_route(
 // Session codes: absent, bootstrap, signed in. Headers are inspected only
 // after the credential check to keep the original error precedence.
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn lh_api_access(gate: u8, session: u8, key: bool, origin: bool, json: bool) -> u16 {
     if gate == UPLOAD {
         return 0;
@@ -296,4 +297,103 @@ mod tests {
             }
         }
     }
+}
+
+// Keep the parser's 512-byte input buffer off the handler stack.
+#[no_mangle]
+pub extern "C" fn lh_api_poll(got: i32, again: bool, now: u32, accepted: u32) -> u8 {
+    if got > 0 {
+        2
+    } else if got < 0 && again && now.wrapping_sub(accepted) < 500 {
+        1
+    } else {
+        0
+    }
+}
+#[no_mangle]
+#[inline(never)]
+pub extern "C" fn lh_api_dispatch(
+    error: u16,
+    gate: u8,
+    open: bool,
+    authorize: Option<extern "C" fn(u8) -> bool>,
+    selected: extern "C" fn(),
+    ctx: *mut core::ffi::c_void,
+    reject: extern "C" fn(*mut core::ffi::c_void, u16, *const c_char),
+) {
+    if !open {
+        return;
+    }
+    if error != 0 {
+        let body = match error {
+            503 => c"{\"error\":\"OUT_OF_MEMORY\"}",
+            413 => c"{\"error\":\"REQUEST_TOO_LARGE\"}",
+            _ => c"{\"error\":\"REQUEST_INVALID\"}",
+        };
+        reject(ctx, error, body.as_ptr());
+    } else if gate == PUBLIC || authorize.is_some_and(|check| check(gate)) {
+        selected();
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn lh_api_credentials(
+    gate: u8,
+    ctx: *mut core::ffi::c_void,
+    inspect: extern "C" fn(*mut core::ffi::c_void, u8) -> bool,
+) -> u16 {
+    if gate == UPLOAD {
+        return 0;
+    }
+    let session = if gate & 3 == 0 || !inspect(ctx, 0) {
+        0
+    } else if inspect(ctx, 1) {
+        1
+    } else {
+        2
+    };
+    let key = session == 0 && gate & 3 == KEY && inspect(ctx, 2);
+    let json = gate & JSON != 0;
+    lh_api_access(
+        gate,
+        session,
+        key,
+        json && inspect(ctx, 3),
+        json && inspect(ctx, 4),
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn credential_dispatch_and_socket_deadline() {
+    extern "C" fn inspect(ctx: *mut core::ffi::c_void, field: u8) -> bool {
+        unsafe { *ctx.cast::<u8>() & (1 << field) != 0 }
+    }
+    for mut fields in 0..32u8 {
+        for gate in 0..=8 {
+            let session = if fields & 1 == 0 {
+                0
+            } else if fields & 2 != 0 {
+                1
+            } else {
+                2
+            };
+            let expected = lh_api_access(
+                gate,
+                session,
+                fields & 4 != 0,
+                fields & 8 != 0,
+                fields & 16 != 0,
+            );
+            assert_eq!(
+                lh_api_credentials(gate, core::ptr::addr_of_mut!(fields).cast(), inspect),
+                expected
+            );
+        }
+    }
+    assert_eq!(lh_api_poll(-1, true, 498, u32::MAX), 1);
+    assert_eq!(lh_api_poll(-1, true, 499, u32::MAX), 0);
+    assert_eq!(lh_api_poll(-1, false, 0, 0), 0);
+    assert_eq!(lh_api_poll(0, true, 0, 0), 0);
+    assert_eq!(lh_api_poll(1, false, 1000, 0), 2);
 }

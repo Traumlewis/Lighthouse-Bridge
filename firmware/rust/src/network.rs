@@ -9,6 +9,7 @@ const ONLINE: u32 = 1;
 const AUTO: u32 = 2;
 const WAIT: u32 = 4;
 const SCANNING: u32 = 8;
+const STARTING: u32 = 16;
 const IPV6: u8 = 1;
 const CONNECT: u8 = 2;
 struct Link {
@@ -29,9 +30,15 @@ impl Link {
             let next = match event {
                 0 => {
                     action = IPV6;
-                    (old | ONLINE) & !WAIT
+                    (old | ONLINE) & !(WAIT | STARTING)
                 } // DHCP lease
                 1 => old & !ONLINE, // lost IP or intentional disconnect
+                // Retry a dropped saved-network join from the foreground.
+                // The existing home deadline still bounds the whole attempt.
+                2 if old & STARTING != 0 => {
+                    self.failed_at.store(now, SeqCst);
+                    (old & !ONLINE) | WAIT
+                }
                 2 => {
                     if old & AUTO != 0 {
                         action = CONNECT
@@ -39,7 +46,8 @@ impl Link {
                     old & !(ONLINE | WAIT)
                 }
                 3 => old | AUTO,
-                4 => old & !(AUTO | WAIT),
+                4 => old & !(AUTO | WAIT | STARTING),
+                9 => (old & !WAIT) | AUTO | STARTING,
                 5 => old | SCANNING,
                 6 => old & !SCANNING,
                 7 if old & (AUTO | ONLINE) == AUTO => {
@@ -63,6 +71,7 @@ impl Link {
 }
 static STA: Link = Link::new();
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn lh_network_event(event: u8, now: u32) -> u8 {
     STA.event(event, now)
 }
@@ -143,6 +152,24 @@ mod tests {
         assert_eq!(s.event(2, 4001), 0);
     }
     #[test]
+    fn saved_join_retry_and_portal_cancel() {
+        let s = Link::new();
+        s.event(9, 0);
+        assert_eq!(s.event(2, 100), 0);
+        assert_eq!(s.event(8, 1099), 0);
+        assert_eq!(s.event(8, 1100), CONNECT);
+        assert_eq!(s.event(8, 1101), 0);
+        s.event(2, 1200);
+        assert_eq!(s.event(0, 1300), IPV6);
+        assert_eq!(s.event(8, 2300), 0);
+        assert_eq!(s.event(2, 2400), CONNECT);
+        s.event(9, 2500);
+        s.event(2, 2600);
+        s.event(4, 2700);
+        assert_eq!(s.event(8, 3700), 0);
+        assert_eq!(s.event(2, 3800), 0);
+    }
+    #[test]
     fn switches() {
         for mask in 0..256 {
             let f = |i: u32| mask & (1i32 << i) != 0;
@@ -186,4 +213,101 @@ mod tests {
             assert_eq!(data[0], (stop + 1).min(3));
         }
     }
+}
+
+// Synchronous SDK calls. The event thread uses only the atomic Link, never
+// the request-local configuration passed by the foreground task.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RadioOp {
+    Stop,
+    SetMode,
+    Start,
+    ConfigureStation,
+    Connect,
+    StopDhcp,
+    SetIp,
+    StartDhcp,
+    Ram,
+    ConfigureAp,
+    Ipv6,
+    Disconnect,
+}
+fn sequence(plan: u8, mut run: impl FnMut(RadioOp) -> bool) -> bool {
+    use RadioOp::*;
+    match plan {
+        0..=3 => {
+            if plan & 1 != 0 {
+                run(Stop);
+            }
+            run(SetMode) && (plan & 2 == 0 || run(Start))
+        }
+        4 => run(ConfigureStation) && run(Connect),
+        5 => {
+            run(StopDhcp);
+            run(SetIp) && run(StartDhcp)
+        }
+        6 => run(Ram) && run(ConfigureAp) && run(Start),
+        7 => run(Connect),
+        8 => run(Disconnect),
+        _ => false,
+    }
+}
+type RadioCall = extern "C" fn(*mut core::ffi::c_void, RadioOp, *mut core::ffi::c_void) -> bool;
+#[no_mangle]
+#[inline(never)]
+pub extern "C" fn lh_radio_sequence(
+    plan: u8,
+    ctx: *mut core::ffi::c_void,
+    data: *mut core::ffi::c_void,
+    run: RadioCall,
+) -> bool {
+    sequence(plan, |op| run(ctx, op, data))
+}
+#[no_mangle]
+pub extern "C" fn lh_radio_event(
+    event: u8,
+    now: u32,
+    ctx: *mut core::ffi::c_void,
+    run: RadioCall,
+    clock: extern "C" fn() -> u32,
+) {
+    let action = lh_network_event(event, now);
+    if action == IPV6 {
+        run(ctx, RadioOp::Ipv6, core::ptr::null_mut());
+    }
+    if action == CONNECT && !run(ctx, RadioOp::Connect, core::ptr::null_mut()) {
+        lh_network_event(7, clock());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn radio_order_and_failures() {
+    use RadioOp::*;
+    let plans: &[&[RadioOp]] = &[
+        &[SetMode],
+        &[Stop, SetMode],
+        &[SetMode, Start],
+        &[Stop, SetMode, Start],
+        &[ConfigureStation, Connect],
+        &[StopDhcp, SetIp, StartDhcp],
+        &[Ram, ConfigureAp, Start],
+        &[Connect],
+        &[Disconnect],
+    ];
+    for (plan, steps) in plans.iter().enumerate() {
+        for fail in 0..=steps.len() {
+            let mut n = 0;
+            let ok = sequence(plan as u8, |step| {
+                assert_eq!(steps[n], step);
+                n += 1;
+                n != fail + 1
+            });
+            let expected = fail == steps.len() || matches!(steps[fail], Stop | StopDhcp);
+            assert_eq!(ok, expected);
+            assert_eq!(n, if expected { steps.len() } else { fail + 1 });
+        }
+    }
+    assert!(!sequence(255, |_| panic!()));
 }

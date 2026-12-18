@@ -49,3 +49,9 @@ h1{font-size:24px}
 }
 
 .portal-mark svg{display:block;width:26px;height:26px}
+.ssid-field{position:relative;margin:6px 0 12px}
+.ssid-field input{display:block;margin:0;padding-right:48px}
+.ssid-field::after{content:"";position:absolute;top:50%;right:19px;width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
+#networks{position:absolute;inset:0 0 0 auto;width:46px;height:100%;margin:0;opacity:0;cursor:pointer}
+.ssid-field:has(select:focus-visible){outline:2px solid var(--accent);outline-offset:3px;border-radius:10px}
+#scan-status:not(:empty){display:block;color:var(--muted);margin:-6px 0 12px}

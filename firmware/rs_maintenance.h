@@ -71,10 +71,12 @@ void configureRsMaintenanceRoutes() {
     DeviceAction action=DeviceAction::Restart;
     const char* error=parseDeviceAction(doc.as<JsonVariantConst>(),action);
     if(error){fail(400,error);return;}
+    const int owner=action==DeviceAction::Restart ? -1 : sessionIndex();
+    if (action!=DeviceAction::Restart && owner<0) { fail(401,"LOGIN_REQUIRED"); return; }
     if (action == DeviceAction::FactoryPreview) {
       if (restartPending || otaPrepared || portalRequested) { fail(409,"BLE_BUSY"); return; }
       resetPreviewKey = randomHex(12);
-      resetPreviewOwner = sessions[sessionIndex()].token;
+      resetPreviewOwner = sessions[owner].token;
       resetPreviewAt = millis();
       if (!validResetKey(resetPreviewKey.c_str()) || equalSecret(resetPreviewKey, accessKey) ||
           !resetPreviewOwner.length()) { fail(500,"SAVE_FAILED"); return; }
@@ -85,7 +87,7 @@ void configureRsMaintenanceRoutes() {
     }
     if (action == DeviceAction::FactoryReset &&
         (!resetPreviewFresh(millis(), resetPreviewAt) ||
-         !equalSecret(resetPreviewOwner, sessions[sessionIndex()].token) ||
+         !equalSecret(resetPreviewOwner, sessions[owner].token) ||
          !equalSecret(resetPreviewKey, doc["reset_key"].as<String>()) ||
          equalSecret(resetPreviewKey, accessKey))) {
       fail(409,"RESET_PREVIEW_REQUIRED"); return;

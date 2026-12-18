@@ -12,13 +12,14 @@ pub enum Op {
     Ram,
     ClearScan,
     Connect,
+    StartSaved,
 }
 type Run = extern "C" fn(Op, *const c_void) -> bool;
 
 fn sequence(mode: u8, mut run: impl FnMut(Op) -> bool) -> bool {
     use Op::*;
     let ops: &[Op] = match mode {
-        0 => &[Manual, ConnectSaved],
+        0 => &[StartSaved, ConnectSaved],
         1 => &[Manual, Configure, Start],
         2 => &[Manual, Disconnect, Dual, Configure, Start],
         3 => &[Dual, Ram, ClearScan, Connect],
@@ -41,7 +42,7 @@ mod tests {
     fn radio_order() {
         use Op::*;
         for (mode, steps) in [
-            &[Manual, ConnectSaved][..],
+            &[StartSaved, ConnectSaved][..],
             &[Manual, Configure, Start],
             &[Manual, Disconnect, Dual, Configure, Start],
             &[Dual, Ram, ClearScan, Connect],
@@ -62,4 +63,26 @@ mod tests {
         }
         assert!(!sequence(4, |_| panic!()));
     }
+}
+
+/// Keep the request eligible while held if the bridge is temporarily busy.
+#[no_mangle]
+pub extern "C" fn lh_setup_hold(start: &mut u32, down: bool, now: u32) -> bool {
+    if !down {
+        *start = 0;
+    } else if *start == 0 {
+        *start = now;
+    }
+    down && now.wrapping_sub(*start) >= 5000
+}
+
+#[cfg(test)]
+#[test]
+fn setup_hold_release_and_wrap() {
+    let mut start = 0;
+    assert!(!lh_setup_hold(&mut start, true, u32::MAX - 99));
+    assert!(!lh_setup_hold(&mut start, true, 4899));
+    assert!(lh_setup_hold(&mut start, true, 4900));
+    assert!(!lh_setup_hold(&mut start, false, 4901));
+    assert!(!lh_setup_hold(&mut start, true, 6000));
 }

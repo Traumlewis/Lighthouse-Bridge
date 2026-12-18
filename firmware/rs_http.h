@@ -16,6 +16,10 @@ extern "C" size_t lh_http_route(const HttpRoute*,size_t,uint8_t,const char*,size
 extern "C" uint8_t lh_api_route(bool,uint8_t,const char*,size_t,uint8_t*);
 extern "C" size_t lh_api_count(bool);
 extern "C" size_t lh_api_header(char*,size_t,uint32_t,const char*,uint32_t);
+extern "C" uint8_t lh_api_poll(int,bool,uint32_t,uint32_t);
+extern "C" uint16_t lh_api_credentials(uint8_t,void*,bool(*)(void*,uint8_t));
+extern "C" void lh_api_dispatch(uint16_t,uint8_t,bool,bool(*)(uint8_t),void(*)(),void*,
+                                  void(*)(void*,uint16_t,const char*));
 extern "C" uint16_t lh_api_access(uint8_t,uint8_t,bool,bool,bool);
 #endif
 class RustHttpServer {
@@ -172,22 +176,29 @@ public:
     }
     uint8_t first;
     int got=::recv(_currentClient.fd(),&first,1,MSG_DONTWAIT|MSG_PEEK);
+#ifdef LH_NATIVE_ROUTES
+    const auto action=lh_api_poll(got,errno==EAGAIN,millis(),accepted);
+    if (action==1) return;
+    if (action==2) {
+      selected=missing;
+      gate=0;
+      const auto error=lh_http_request(this,readSocket,event);
+      lh_api_dispatch(error,gate,_currentClient.fd()>=0,authorize,selected,this,
+        [](void* ctx,uint16_t code,const char* body) {
+          static_cast<RustHttpServer*>(ctx)->send(code,"application/json",body);
+        });
+    }
+#else
     if (got<0 && errno==EAGAIN && millis()-accepted<500) return;
     if (got>0) {
       selected=missing;
-#ifdef LH_NATIVE_ROUTES
-      gate=0;
-#endif
       auto error=lh_http_request(this,readSocket,event);
       if (_currentClient.fd()>=0) {
         if (error) send(error,"application/json",error==503?"{\"error\":\"OUT_OF_MEMORY\"}":error==413?"{\"error\":\"REQUEST_TOO_LARGE\"}":"{\"error\":\"REQUEST_INVALID\"}");
-#ifdef LH_NATIVE_ROUTES
-        else if (!gate || (authorize && authorize(gate))) selected();
-#else
         else selected();
-#endif
       }
     }
+#endif
     _currentClient.stop();
     for (auto& f:fields) f=String();
     _clearResponseHeaders();

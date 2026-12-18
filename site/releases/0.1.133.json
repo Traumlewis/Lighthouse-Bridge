@@ -1,0 +1,8 @@
+{
+  "version": "0.1.133",
+  "entries": [
+    {"tag":"fix","en":"If the saved Wi-Fi connection drops during startup, the bridge retries within the existing 20-second window.","de":"Bricht die Verbindung zum gespeicherten WLAN beim Start ab, versucht die Bridge es innerhalb der bisherigen 20 Sekunden erneut."},
+    {"tag":"change","en":"Select a network directly in the Wi-Fi name field or type its name. Refreshing the list preserves both entries.","de":"Wähle ein Netzwerk direkt im Feld WLAN-Name aus oder gib den Namen ein. Beim Aktualisieren bleiben Name und Passwort erhalten."},
+    {"tag":"fix","en":"Setup checks again if the first Wi-Fi scan has no results.","de":"Bleibt die erste WLAN-Suche leer, fragt die Einrichtung die Ergebnisse erneut ab."}
+  ]
+}
