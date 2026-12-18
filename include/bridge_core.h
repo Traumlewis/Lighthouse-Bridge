@@ -1,6 +1,10 @@
 #pragma once
+#ifdef LH_RUST_CONFIG
+#include "rs_config.h"
+#endif
 #include "lighthouse_v1.h"
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <cctype>
 
@@ -16,6 +20,9 @@ inline uint32_t stationIdFromHue(uint32_t mac24, uint32_t key) {
   return id == kRetiredGroupId || id > kMaxStationId ? 0 : id;
 }
 inline bool validDeviceName(const char* value) {
+#ifdef LH_RUST_CONFIG
+  return lh_valid_hostname(value);
+#else
   if (!value || !*value || std::strlen(value) > 32) return false;
   const size_t length = std::strlen(value);
   for (size_t i = 0; i < length; ++i) {
@@ -24,6 +31,7 @@ inline bool validDeviceName(const char* value) {
           (c == '-' && i && i + 1 < length))) return false;
   }
   return true;
+#endif
 }
 constexpr char kService[] = "00001523-1212-efde-1523-785feabcd124";
 constexpr char kPower[] = "00001525-1212-efde-1523-785feabcd124";
@@ -52,6 +60,9 @@ inline const char* observedName(int value) {
   }
 }
 inline bool normalizeMac(const char* input, char* out) {
+#ifdef LH_RUST_CONFIG
+  return lh_normalize_mac(input, out);
+#else
   if (!input || std::strlen(input) != 17) return false;
   for (unsigned i = 0; i < 17; ++i) {
     const unsigned char c = input[i];
@@ -61,9 +72,13 @@ inline bool normalizeMac(const char* input, char* out) {
   }
   out[17] = '\0';
   return true;
+#endif
 }
 // Espalexa interpolates names into JSON/XML; reject delimiters it doesn't escape.
 inline bool validName(const char* name) {
+#ifdef LH_RUST_CONFIG
+  return lh_valid_station_name(name);
+#else
   if (!name || !*name || std::strlen(name) > 40) return false;
   bool visible = false;
   for (const unsigned char* c = reinterpret_cast<const unsigned char*>(name); *c; ++c) {
@@ -71,6 +86,7 @@ inline bool validName(const char* name) {
     visible |= *c != ' ';
   }
   return visible;
+#endif
 }
 
 struct StationConfig {
@@ -89,7 +105,11 @@ inline bool matterStation(const StationConfig& config) {
 inline Target offTarget(const StationConfig& config) {
   return config.offState;
 }
-struct StationReading {
+enum class StationError : uint8_t {
+  None, NoMemory, NoClient, ConnectFailed, PowerCharacteristicMissing,
+  ReadFailed, WriteFailed, IdentifyUnsupported,
+};
+struct StationState {
   Target requested = Target::Sleep;
   bool hasRequest = false;
   bool pending = false;
@@ -107,11 +127,13 @@ struct StationReading {
   uint32_t lastSentMs = 0;
   uint32_t observedMs = 0;
   int observed = -1;
+
+  StationError error = StationError::None;
+  uint32_t commandRetryDueMs = 0;
+  uint8_t commandAttempt = 0;
+  bool commandRecoverAddress = false;
 };
-enum class StationError : uint8_t {
-  None, NoMemory, NoClient, ConnectFailed, PowerCharacteristicMissing,
-  ReadFailed, WriteFailed, IdentifyUnsupported,
-};
+using StationReading = StationState;
 inline const char* stationErrorName(StationError error) {
   switch (error) {
     case StationError::NoMemory: return "BLE_NO_MEMORY";
@@ -125,15 +147,16 @@ inline const char* stationErrorName(StationError error) {
   }
   return "";
 }
-struct StationState : StationReading {
-  StationError error = StationError::None;
-  uint32_t commandRetryDueMs = 0;
-  uint8_t commandAttempt = 0;
-  bool commandRecoverAddress = false;
-};
+#ifdef LH_RUST_CONFIG
+extern "C" bool lh_measured_on(int32_t);
+#endif
 inline bool measuredOn(const StationState& state) {
+#ifdef LH_RUST_CONFIG
+  return lh_measured_on(state.observed);
+#else
   return state.observed == 0x0b || state.observed == 0x01 ||
          state.observed == 0x08 || state.observed == 0x09;
+#endif
 }
 constexpr uint32_t kMeasurementLifetimeMs = 60000;
 inline bool freshMeasurement(const StationReading& state, uint32_t now) {
@@ -142,12 +165,26 @@ inline bool freshMeasurement(const StationReading& state, uint32_t now) {
 inline bool knownV1Command(int observed) {
   return observed == kV1LastOn || observed == kV1LastOff;
 }
+#ifdef LH_NATIVE_IDF
+static_assert(kMeasurementLifetimeMs==60000 && kStations==16, "Rust station limits");
+extern "C" bool lh_station_on(const StationState*,bool);
+extern "C" bool lh_station_reachable(const StationState*,bool,uint32_t);
+extern "C" bool lh_station_occupied(const StationState*,bool);
+extern "C" bool lh_queue_target(const StationConfig*,StationState*,int,Target,bool,bool,uint32_t);
+inline bool matterOn(const StationConfig& config,const StationState& state) {
+  return lh_station_on(&state,config.bsid!=0);
+}
+inline bool matterReachable(const StationConfig& config,const StationState& state,uint32_t now) {
+  return lh_station_reachable(&state,config.bsid!=0,now);
+}
+#else
 inline bool matterOn(const StationConfig& config, const StationState& state) {
   return config.bsid ? state.observed == kV1LastOn : measuredOn(state);
 }
 inline bool matterReachable(const StationConfig& config, const StationState& state, uint32_t now) {
   return freshMeasurement(state, now) && (!config.bsid || knownV1Command(state.observed));
 }
+#endif
 constexpr uint32_t kHueTargetWindowMs = 30000;
 inline bool hueTargetPending(const StationReading& state, uint32_t now) {
   // Owner-approved Alexa compatibility window. Never change measured data or
@@ -159,11 +196,18 @@ inline bool hueOn(const StationState& state, uint32_t now) {
   return hueTargetPending(state, now) ? state.requested == Target::On : measuredOn(state);
 }
 constexpr uint32_t kCommandConfirmationWindowMs = 30000;
+#ifdef LH_RUST_CONFIG
+extern "C" bool lh_target_confirmed(uint8_t,int32_t);
+#endif
 inline bool matchesTarget(Target target, int observed) {
+#ifdef LH_RUST_CONFIG
+  return lh_target_confirmed(uint8_t(target),observed);
+#else
   if (observed >= kV1LastOn)
     return (target == Target::On && observed == kV1LastOn) ||
            (target == Target::Sleep && observed == kV1LastOff);
   return observed == (target == Target::On ? 0x0b : static_cast<int>(target));
+#endif
 }
 inline bool v1WriteNeedsRetry(const StationConfig& config, Target target, bool sent, int observed) {
   return config.bsid && sent && knownV1Command(observed) && !matchesTarget(target, observed);
@@ -267,6 +311,33 @@ inline int selectStationRead(const StationConfig* configs, const StationState* s
   }
   return next;
 }
+#ifdef LH_NATIVE_IDF
+static_assert(sizeof(StationState)==52 && offsetof(StationState,bleError)==12 &&
+              offsetof(StationState,observed)==36 && offsetof(StationState,error)==40 &&
+              offsetof(StationState,commandRetryDueMs)==44 && offsetof(StationState,commandAttempt)==48,
+              "Rust station state layout");
+static_assert(kCommandAttempts==3 && kCommandConfirmationWindowMs==30000 && kV1LastUnknown==0x102,
+              "Rust station retry and confirmation constants");
+extern "C" void lh_read_result(StationState*,uint32_t,int,uint32_t,StationError,int);
+extern "C" void lh_request_target(StationState*,Target,uint32_t,bool);
+extern "C" bool lh_defer_group(StationState*,uint32_t,unsigned,uint32_t,bool);
+extern "C" void lh_write_result(StationState*,uint32_t,bool,int,uint32_t,StationError);
+inline void recordRead(StationState& s,int observed,uint32_t now,StationError error){
+  lh_read_result(&s,s.generation,observed,now,error,s.bleError);
+}
+inline void finishRead(StationState& s,uint32_t generation,int observed,uint32_t now,StationError error,int code){
+  lh_read_result(&s,generation,observed,now,error,code);
+}
+inline void request(StationState& s,Target target,uint32_t now=0,bool group=false){
+  lh_request_target(&s,target,now,group);
+}
+inline bool deferGroupCommandRetry(StationState& s,uint32_t generation,unsigned attempt,uint32_t due,bool recover){
+  return lh_defer_group(&s,generation,attempt,due,recover);
+}
+inline void finish(StationState& s,uint32_t generation,bool sent,int observed,uint32_t now,StationError error){
+  lh_write_result(&s,generation,sent,observed,now,error);
+}
+#else
 inline void recordRead(StationState& state, int observed, uint32_t now, StationError error) {
   state.reading = false;
   state.lastReadAttemptMs = now;
@@ -338,5 +409,6 @@ inline void finish(StationState& state, uint32_t generation, bool sent,
   if (sent) state.lastSentMs = now;
   state.error = error;
 }
+#endif
 } // namespace bridge
 

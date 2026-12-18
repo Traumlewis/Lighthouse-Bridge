@@ -28,11 +28,28 @@ int main(){
  memcpy(slot+1022,kOtaProduct,sizeof(kOtaProduct));
  assert(match("LH-SLOT:esp32:","0.1.69"));
  assert(!match("LH-SLOT:esp32-key:","0.1.69"));
+ for(unsigned offset=988;offset<=1025;++offset){
+   memset(slot+960,0,128);
+   memcpy(slot+offset,kOtaProduct,sizeof(kOtaProduct));
+   assert(match("LH-SLOT:esp32:","0.1.69"));
+ }
+ SlotVersion partial;
+ auto failLast=[&](uint32_t pos,uint8_t* buf,unsigned size){
+   if(pos>=2048)return false;
+   memcpy(buf,slot+pos,size);return true;
+ };
+ assert(!readSlotVersion(failLast,sizeof(slot),"LH-SLOT:esp32:",known,partial));
  slot[23]=0;assert(!match("LH-SLOT:esp32:","0.1.69"));slot[23]=1;
  memset(slot+2046,0,80);
  assert(!match("LH-SLOT:esp32:","0.1.68"));
  slot[2046]='"';memcpy(slot+2047,tag,64);slot[2111]='"';
  assert(match("LH-SLOT:esp32:","0.1.68"));
+ // An explicit board marker takes precedence over a legacy dashboard.
+ strcpy(reinterpret_cast<char*>(slot+400),"LH-SLOT:esp32:65535.65535.65535");
+ assert(match("LH-SLOT:esp32:","65535.65535.65535"));
+ strcpy(reinterpret_cast<char*>(slot+1500),"LH-SLOT:esp32:0.1.70");
+ assert(!match("LH-SLOT:esp32:","65535.65535.65535"));
+ memset(slot+400,0,48);memset(slot+1500,0,48);
  slot[2100]='z';assert(!match("LH-SLOT:esp32:","0.1.68"));
  assert(!slotVersionValid("1.2")&&!slotVersionValid("1.2.3a")&&!slotVersionValid("1.2.333333"));
  std::cout<<"OTA header, slot bounds and classic ESP32 application identity passed.\n";

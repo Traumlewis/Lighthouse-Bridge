@@ -1,20 +1,37 @@
+#ifdef LH_NATIVE_IDF
+#include "idf_bridge.h"
+#include <mbedtls/platform_util.h>
+#else
 #include <Arduino.h>
-#include <ArduinoJson.h>
-#include "rs_runtime.h"
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-#include <ESPmDNS.h>
 #endif
+#include "bridge_json.h"
+#include "rs_runtime.h"
+#ifdef LH_SDK_BLE
+#include "rs_sdk_ble.h"
+#else
 #include <NimBLEDevice.h>
-#include <Preferences.h>
-#include <WebServer.h>
+namespace bridgeBle {
+static bool init(const char* name){return NimBLEDevice::init(name);}
+static bool deinit(){return NimBLEDevice::deinit(false);}
+}
+#endif
+#include "rs_store.h"
+#ifdef LH_NATIVE_IDF
+#include "idf_bridge.h"
+#else
 #include <WiFi.h>
-#include <WiFiManager.h>
+#endif
+#ifdef LH_NATIVE_IDF
+#include "idf_bridge.h"
+#else
+#include <AsyncUDP.h>
+#endif
+enum HTTPMethod { HTTP_GET, HTTP_POST };
+enum { RAW_START, RAW_WRITE, RAW_END, RAW_ABORTED };
+enum { UPLOAD_FILE_START, UPLOAD_FILE_WRITE, UPLOAD_FILE_END, UPLOAD_FILE_ABORTED };
 #include <esp_wifi.h>
 #include <esp_ota_ops.h>
 #include <nvs.h>
-#if !defined(CONFIG_IDF_TARGET_ESP32C3)
-#include <Update.h>
-#endif
 #include <mbedtls/sha256.h>
 #include <mbedtls/version.h>
 #include <memory>
@@ -70,10 +87,14 @@ const char* identifyResult = nullptr;
 #endif
 using namespace bridge;
 MatterWebServer server(80);
+#ifdef LH_SDK_BLE
+static_assert(CONFIG_BT_NIMBLE_ENABLED && CONFIG_BT_NIMBLE_ROLE_CENTRAL && CONFIG_BT_NIMBLE_ROLE_OBSERVER,"SDK needs NimBLE central and observer");
+#else
 static_assert(CONFIG_BT_NIMBLE_MAX_CONNECTIONS == 1,"The sequential Matter worker needs one BLE connection");
 static_assert(!CONFIG_BT_NIMBLE_ROLE_PERIPHERAL && !CONFIG_BT_NIMBLE_ROLE_BROADCASTER &&
               CONFIG_BT_NIMBLE_ROLE_CENTRAL && CONFIG_BT_NIMBLE_ROLE_OBSERVER,"Use only the Lighthouse client/scanner roles");
-Preferences prefs;
+#endif
+RustStore prefs;
 SemaphoreHandle_t stateMutex;
 StationConfig configs[kStations];
 StationState states[kStations];
@@ -93,6 +114,9 @@ bool parseButtons(JsonVariantConst value, ButtonBinding (&out)[2]) {
     const auto item=value[i];
     if (!item["pin"].is<int>() || !item["action"].is<const char*>()) return false;
     const int pin=item["pin"].as<int>();
+#ifdef LH_RUST_CONFIG
+    if (!lh_button_parse(pin,item["action"].as<const char*>(),&out[i])) return false;
+#else
     if (pin < -1 || pin > 48) return false;
     out[i].pin=pin;
     const char* action=item["action"];
@@ -100,6 +124,7 @@ bool parseButtons(JsonVariantConst value, ButtonBinding (&out)[2]) {
     else if (!strcmp(action,"all_on")) out[i].action=ButtonAction::AllOn;
     else if (!strcmp(action,"all_off")) out[i].action=ButtonAction::AllOff;
     else return false;
+#endif
   }
   return validButtonBindings(out);
 }
@@ -118,11 +143,8 @@ bool usingLocalWifi() {
 IPAddress bridgeAddress() { return usingLocalWifi() ? WiFi.softAPIP() : WiFi.localIP(); }
 struct WebSession { String token; uint32_t seen = 0; bool bootstrap = false, remembered = false; };
 WebSession sessions[4];
-unsigned loginFailures = 0;
-uint32_t loginBlockedAt = 0;
-bool loginBlocked = false;
-PortalWifiManager wifiManager;
-bool servicesStarted = false, manualPortal = false;
+LoginLimit loginLimit;
+bool servicesStarted = false;
 bool blePaused = false;
 bool bleActive = false;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
@@ -140,6 +162,7 @@ uint32_t scanFinishedMs = 0;
 using FoundStation = StatusDiscovery;
 FoundStation found[16]{};
 #include "matter_scan.h"
+#include "rs_link.h"
 unsigned foundCount = 0;
 bool foundTruncated = false;
 
@@ -170,7 +193,7 @@ struct HttpDmaSample {
     snprintf(line,sizeof(line),
              "HTTP DMA: route=%s bytes=%u complete=%u before=%u minimum=%u after=%u alloc_failures=%u\n",
              names[index],static_cast<unsigned>(bytes),static_cast<unsigned>(complete),
-             before,minimum,after,failed);
+             unsigned(before),unsigned(minimum),unsigned(after),unsigned(failed));
     Serial.print(line);
   }
 };
@@ -188,16 +211,20 @@ void restartBridge() {
   // rs-matter commits every persistence mutation before acknowledging it.
   ESP.restart();
 }
-// Share the ArduinoJson serializer between HTTP, NVS and USB output.
+// Share the document serializer between HTTP and NVS.
 __attribute__((noinline)) bool writeJsonDocument(const JsonDocument& doc, JsonStreamWriter& writer) {
   serializeJson(doc,writer);
   return writer.flush();
 }
-void sendSerialJson(const char* label, const JsonDocument& doc) {
-  Serial.print(label);
-  Print& output = Serial;
+#include "rs_serial.h"
+void sendSerialJson(uint8_t kind,const void* snapshot) {
+#if defined(LH_NATIVE_IDF) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+  // A disconnected USB host may have missed the end of the last log line.
+  Serial.println();
+#endif
+  Print& output=Serial;
   JsonStreamWriter writer(output);
-  writeJsonDocument(doc,writer);
+  if(lh_serial_json(kind,LH_FIRMWARE_VERSION,snapshot,&writer,rsStatusWrite<JsonStreamWriter>)) writer.flush();
   Serial.println();
 }
 void sendJson(int code, const JsonDocument& doc) {
@@ -212,11 +239,7 @@ void sendJson(int code, const JsonDocument& doc) {
   JsonHttpSink sink; JsonStreamWriter writer(sink);
   if (!writeJsonDocument(doc,writer)) server.client().stop();
 }
-void fail(int code, const char* message) {
-  StaticJsonDocument<256> doc;
-  doc["error"] = message;
-  sendJson(code, doc);
-}
+#include "rs_reply.h"
 String sessionHash(const String& token) {
   if (token.length()!=48) return "";
   mbedtls_sha256_context context;
@@ -232,33 +255,33 @@ String sessionHash(const String& token) {
   return hex;
 }
 unsigned storeWebSession(const String& token,bool bootstrap,bool remembered) {
-  unsigned selected=0;
+  uint32_t seen[4];
+  uint8_t occupiedMask=0;
   for (unsigned i=0;i<4;++i) {
-    if (!sessions[i].token.length()) { selected=i; break; }
-    if (millis()-sessions[i].seen>millis()-sessions[selected].seen) selected=i;
+    seen[i]=sessions[i].seen;
+    if (sessions[i].token.length()) occupiedMask |= 1u<<i;
   }
-  sessions[selected]={token,millis(),bootstrap,remembered};
+  const uint32_t now=millis();
+  const unsigned selected=lh_session_slot(now,seen,occupiedMask);
+  sessions[selected]={token,now,bootstrap,remembered};
   return selected;
 }
 int sessionIndex() {
-  const String cookies = server.header("Cookie");
-  int position = 0;
-  while (position < static_cast<int>(cookies.length())) {
-    int end = cookies.indexOf(';', position);
-    if (end < 0) end = cookies.length();
-    String item = cookies.substring(position, end); item.trim();
-    if (item.startsWith("LHSESSION=")) {
-      const String token = item.substring(10);
-      for (unsigned i = 0; i < 4; ++i) {
-        if (sessions[i].token.length() && equalSecret(sessions[i].token, token) &&
-            millis() - sessions[i].seen < 12UL * 60 * 60 * 1000) {
-          sessions[i].seen = millis(); return i;
-        }
-      }
-      if (webHash.length() && rememberedSessionHash.length() && equalSecret(rememberedSessionHash,sessionHash(token)))
-        return storeWebSession(token,false,true);
+  const String& cookies = server.header("Cookie");
+  size_t position=0, start=0, end=0;
+  while (lh_next_session(cookies.c_str(),cookies.length(),&position,&start,&end)) {
+    const String token = cookies.substring(start,end);
+    uint32_t seen[4];
+    uint8_t matches=0;
+    for (unsigned i=0;i<4;++i) {
+      seen[i]=sessions[i].seen;
+      if (sessions[i].token.length() && equalSecret(sessions[i].token,token)) matches |= 1u<<i;
     }
-    position = end + 1;
+    const uint32_t now=millis();
+    const int index=lh_session_match(now,seen,matches);
+    if (index>=0) { sessions[index].seen=now; return index; }
+    if (webHash.length() && rememberedSessionHash.length() && equalSecret(rememberedSessionHash,sessionHash(token)))
+      return storeWebSession(token,false,true);
   }
   return -1;
 }
@@ -277,9 +300,14 @@ bool authenticated(bool adminOnly = false, bool allowBootstrap = false) {
   if (!adminOnly && accessKey.length() && equalSecret(server.header("X-API-Key"), accessKey)) return true;
   fail(401, "LOGIN_REQUIRED"); return false;
 }
+extern "C" bool lh_wifi_origin(const char*,size_t,const char*,size_t);
+bool requestOriginMatches() {
+  const auto& origin=server.header("Origin");
+  const auto& host=server.hostHeader();
+  return lh_wifi_origin(origin.c_str(),origin.length(),host.c_str(),host.length());
+}
 bool sameOriginJson() {
-  const String origin = server.header("Origin");
-  if (origin.length() && origin != "http://" + server.hostHeader()) {
+  if (!requestOriginMatches()) {
     fail(403, "ORIGIN_DENIED"); return false;
   }
   if (!server.header("Content-Type").startsWith("application/json")) {
@@ -292,21 +320,33 @@ bool mutationAllowed() {
 }
 bool readBody(JsonDocument& doc) {
   if (server.arg("plain").length() > 8192) { fail(413, "REQUEST_TOO_LARGE"); return false; }
-  if (deserializeJson(doc, server.arg("plain"))) { fail(400, "JSON_INVALID"); return false; }
+#ifdef LH_NATIVE_IDF
+  const auto error=deserializeJson(doc,server.takePlainBody());
+#else
+  const auto error=deserializeJson(doc,server.arg("plain"));
+#endif
+  if (error) { fail(400, "JSON_INVALID"); return false; }
   return true;
 }
 bool occupied(bool includeRead = true) { // Caller holds stateMutex.
   if (identifySlot >= 0) return true;
   if (scanning || scanPending) return true;
   if (includeRead && bleActive) return true;
+#ifdef LH_NATIVE_IDF
+  return lh_station_occupied(states,includeRead);
+#else
   for (auto& state : states) if (state.busy || state.pending || (includeRead && state.reading)) return true;
   return false;
+#endif
 }
 bool queueTarget(int slot, Target target, bool configuredOff = false) {
   if (!bleWorkerAvailable.load()) return false;
   Lock lock;
-  bool accepted = false;
   if (blePaused || portalRequested || otaPrepared || restartPending) return false;
+#ifdef LH_NATIVE_IDF
+  return lh_queue_target(configs,states,slot,target,configuredOff,remoteOnly,millis());
+#else
+  bool accepted = false;
   for (unsigned i = 0; i < kStations; ++i) {
     if ((slot < 0 || slot == static_cast<int>(configs[i].id)) && configs[i].mac[0]) {
       const auto goal = configuredOff ? offTarget(configs[i]) : target;
@@ -317,23 +357,17 @@ bool queueTarget(int slot, Target target, bool configuredOff = false) {
     }
   }
   return accepted;
+#endif
 }
 
 
 // BLE is confined to this worker: scan, connect, write and disconnect never
 // block the HTTP and Matter loop. One connection at a time for up to 16 stations.
 void waitForBleCleanup() {
-  // In NimBLE 2.x deleteClient() can defer destruction until disconnection.
-  // Never dereference that client again, or start another scan/connection yet.
-  const uint32_t started = millis();
-  bool warned = false;
-  while (NimBLEDevice::getCreatedClientCount() != 0) {
-    if (!warned && millis() - started >= 5000) {
-      Serial.println("BLE disconnect cleanup is still pending; worker waits before further radio work.");
-      warned = true;
-    }
-    vTaskDelay(pdMS_TO_TICKS(20));
-  }
+  // Never overlap a scan or new link with a pending disconnect.
+  lh_link_cleanup([](){
+    Serial.println("BLE disconnect cleanup is still pending; worker waits before further radio work.");
+  });
 }
 
 void refreshRetryAddress(StationConfig& config) {
@@ -362,41 +396,18 @@ void logBleFailure(unsigned slot, const char* error, int code, unsigned attempt,
 }
 
 #include "rs_station_info.h"
-bool accessV1Power(NimBLEClient* client, uint32_t bsid, const Target* target, int& observed, StationError& error) {
-  NimBLERemoteCharacteristic* power = nullptr;
-  for (auto* service : client->getServices()) {
-    power = service->getCharacteristic(NimBLEUUID(uint16_t{0xcb01}));
-    if (power) break;
-  }
-  if (!power || (target && !power->canWriteNoResponse() && !power->canWrite())) {
-    error = StationError::PowerCharacteristicMissing;
-    return false;
-  }
-  if (target) {
-    uint8_t command[20];
-    v1PowerCommand(command,bsid,*target == Target::On);
-    if (!power->writeValue(command,sizeof(command),!power->canWriteNoResponse())) {
-      error = StationError::WriteFailed;
-      return false;
-    }
-    // Let the peripheral receive the write before disconnecting.
-    vTaskDelay(pdMS_TO_TICKS(1000));
-  }
-  if (power->canRead()) {
-    time_t completed = -2;
-    const auto value = power->readValue(&completed);
-    if (completed != -2) observed = v1Readback(value.data(),value.size());
-  }
-  if (observed < 0) error = StationError::ReadFailed;
-  return target || observed >= 0;
-}
+#include "rs_worker.h"
 bool accessPower(const StationConfig& config, const Target* target, int& observed, StationError& error, int& bleError
                  , bool identify = false, bool info = false
                  ) {
   waitForBleCleanup();
   bleError = 0;
   constexpr uint32_t minimumFree = 4096;
+#ifdef LH_SDK_BLE
+  constexpr uint32_t minimumLargest = 512;
+#else
   constexpr uint32_t minimumLargest = sizeof(NimBLEClient) + 128;
+#endif
   const uint32_t free = matterDataFree();
   const uint32_t largest = matterDataLargest();
   if (free < minimumFree || largest < minimumLargest) {
@@ -407,66 +418,43 @@ bool accessPower(const StationConfig& config, const Target* target, int& observe
     const uint32_t dma = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     snprintf(sample, sizeof(sample),
              "BLE_NO_MEMORY guard: station=%u free_internal=%u largest_internal=%u largest_dma=%u required_free=%u required_largest=%u\n",
-             config.id, free, largest, dma, minimumFree, minimumLargest);
+             unsigned(config.id),unsigned(free),unsigned(largest),unsigned(dma),unsigned(minimumFree),unsigned(minimumLargest));
     Serial.print(sample);
 #endif
     error = StationError::NoMemory; bleError = BLE_HS_ENOMEM; return false;
   }
-  NimBLEClient* client = NimBLEDevice::createClient();
-  if (!client) { error = StationError::NoClient; return false; }
-  // The host retries HCI 0x3e before exposing a failed connection to the worker.
-  // Explicitly bound nested retries; NimBLE 2.x expects milliseconds here.
-  client->setConnectTimeout(3000);
-  client->setConnectRetries(1);
-  bool ok = false;
-  if (!client->connect(NimBLEAddress(std::string(config.mac), config.addressType))) {
-    error = StationError::ConnectFailed;
-  } else if (config.bsid && !info) {
-    ok = accessV1Power(client,config.bsid,target,observed,error);
+  uint8_t value[BLE_ATT_ATTR_MAX_LEN];
+  GattJob job{};
+  job.bytes = value;
+  job.capacity = sizeof(value);
+  StationReader reader{&job,config.mac,value,0,0,config.addressType,0,false};
+  const int result = target || identify
+      ? lh_gatt_write(&reader, config.bsid, target ? static_cast<uint8_t>(*target) : 0,
+                      identify, lh_reader_connect, lh_reader_select, lh_reader_send, waitAttribute, lh_reader_read)
+      : lh_gatt_read(&reader, config.bsid != 0, info ? &stationInfo : nullptr, lh_reader_connect, lh_reader_read);
+  if (result >= 0) {
+    if (!info && !identify) observed = result;
   } else {
-    auto* service = config.bsid ? nullptr : client->getService(kService);
-    if (info) {
-      ok = readStationInfo(client, service, config.bsid != 0);
-      NimBLEDevice::deleteClient(client);
-      return ok;
+    switch (result) {
+      case -1: error = StationError::ConnectFailed; break;
+      case -2: error = StationError::PowerCharacteristicMissing; break;
+      case -3: error = StationError::ReadFailed; break;
+      case -5: error = StationError::IdentifyUnsupported; break;
+      default: error = StationError::WriteFailed; break;
     }
-    if (identify) {
-      auto* light = service ? service->getCharacteristic("00008421-1212-efde-1523-785feabcd124") : nullptr;
-      const uint8_t flash = 1;
-      if (light && (light->canWrite() || light->canWriteNoResponse())) {
-        ok = light->writeValue(&flash, 1, light->canWrite());
-        if (!ok) error = StationError::WriteFailed;
-      } else error = StationError::IdentifyUnsupported;
-      if (!ok) bleError = client->getLastError();
-      NimBLEDevice::deleteClient(client);
-      return ok;
-    }
-    auto* power = service ? service->getCharacteristic(kPower) : nullptr;
-    if (!power || (target && !power->canWriteNoResponse() && !power->canWrite())) {
-      error = StationError::PowerCharacteristicMissing;
-    } else {
-      ok = !target;
-      if (target) {
-        const uint8_t command = static_cast<uint8_t>(*target); // ON/SLEEP; rs-matter also supports explicit STANDBY.
-        ok = power->writeValue(&command, 1, !power->canWriteNoResponse());
-        if (!ok) error = StationError::WriteFailed;
-      }
-      if (ok && power->canRead()) {
-        if (target) vTaskDelay(pdMS_TO_TICKS(250));
-        const auto value = power->readValue();
-        if (value.size() > 0) observed = static_cast<uint8_t>(value[0]);
-      }
-      if (ok && observed < 0) {
-        error = StationError::ReadFailed;
-        if (!target) ok = false;
-      }
-    }
+    bleError = reader.error ? reader.error : radioLink::state.load();
   }
-  if (!ok || observed < 0) bleError = client->getLastError();
-  NimBLEDevice::deleteClient(client);
-  return ok;
+  radioLink::closeLink();
+  return result >= 0 || (target && result == -3);
 }
 
+#ifdef LH_NATIVE_IDF
+static_assert(sizeof(FoundStation) == 72 && sizeof(found) == 16 * 72 &&
+              sizeof(stationInfo.name) == 32 && sizeof(StationConfig::mac) == 18, "scan ABI");
+extern "C" bool lh_scan_complete(FoundStation*, const FoundStation*, unsigned*, bool*, uint32_t*,
+                                  int, unsigned, bool, uint32_t);
+extern "C" uint8_t lh_identify_complete(const FoundStation*, unsigned, const char*, char*, bool, bool, bool);
+#endif
 void discoverStations() {
   waitForBleCleanup();
   Serial.println("BLE discovery: started (read-only, 5000 ms scan).");
@@ -475,6 +463,19 @@ void discoverStations() {
   const int code = runMatterScan(capture,true,5000);
   const unsigned count = capture.count;
   const bool truncated = capture.truncated;
+#ifdef LH_NATIVE_IDF
+  bool published;
+  {
+    Lock lock;
+    published = lh_scan_complete(found, next, &foundCount, &foundTruncated, &scanFinishedMs,
+                                 code, count, truncated, millis());
+    scanning = false;
+  }
+  if (!published) {
+    Serial.printf("BLE discovery: failed, BLE code=%d\n", code);
+    return;
+  }
+#else
   if (code) {
     { Lock lock; scanning = false; }
     Serial.printf("BLE discovery: failed, BLE code=%d\n",code);
@@ -488,101 +489,58 @@ void discoverStations() {
     scanning = false;
     scanFinishedMs = millis();
   }
+#endif
   Serial.printf("BLE discovery: completed, found=%u, truncated=%s\n",count,truncated ? "true" : "false");
 }
 
 void bleWorker(void*) {
   while (!bleWorkerAvailable.load()) vTaskDelay(pdMS_TO_TICKS(20));
-  unsigned cursor = 0;
+  uint8_t cursor = 0;
+  uint8_t readCursor = 0;
   StationReadRetry readRetries[kStations]{};
   for (;;) {
     waitForBleCleanup();
     int selected = -1;
     StationConfig config;
-    Target target = Target::Sleep;
-    uint32_t generation = 0;
-    unsigned commandAttempt = 0;
-    bool recoverCommandAddress = false;
+    WorkerJob job{};
     bool doScan = false;
     bool readOnly = false;
-    bool retryRead = false;
-    bool manualRead = false;
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-    bool confirmationRead = false;
-#endif
     bool identify = false, info = false;
     {
       Lock lock;
-      if (blePaused
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
-          || dashboardTransfer
-#endif
-         ) { /* Another operation needs the radio or heap. */ }
-      else {
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-      const bool quiet = commissioningQuiet;
+      const auto admission = lh_worker_admit(blePaused, dashboardTransfer, commissioningQuiet);
 #else
-      constexpr bool quiet = false;
+      const auto admission = lh_worker_admit(blePaused, false, false);
 #endif
-      const uint32_t now = millis();
-      selected = selectStationCommand(states, cursor, now);
-      // A three-attempt write to an absent peer can consume much of the
-      // confirmation window. Give already-sent group commands their reads first.
-      const bool verifyGroup = selected >= 0 && preferGroupConfirmation(states, states[selected], now);
-      if (verifyGroup) {
-        const int verification = selectStationRead(configs, states, refreshRequested, readRetries, cursor, now, true);
-        if (verification >= 0 || slowGroupCommand(states[selected], now)) selected = verification;
-        readOnly = verification >= 0;
-      }
-      if (!quiet && selected >= 0 && !readOnly && slowGroupCommand(states[selected], now)) {
-        const int refresh = selectStationRead(configs, states, refreshRequested, readRetries,
-                                              cursor, now, false, true);
-        if (refresh >= 0) {
-          selected = refresh;
-          readOnly = true;
+      if (admission) {
+        const bool quiet = admission == 2;
+        const uint32_t now = millis();
+        const auto plan = planWorker({configs, states, readRetries, refreshRequested, now},
+                                     cursor, quiet, remoteOnly, identifySlot, scanPending, readCursor);
+        selected = plan.slot;
+        readOnly = plan.kind == WorkerKind::Read;
+        if (plan.kind == WorkerKind::Identify) {
+          identify = true;
+          info = stationInfoJob;
         }
-      }
-      if (selected >= 0 && !readOnly) {
-        target = states[selected].requested;
-        commandAttempt = states[selected].commandAttempt;
-        recoverCommandAddress = commandAttempt && states[selected].commandRecoverAddress;
-        states[selected].pending = false;
-        states[selected].busy = true;
-      }
-      if (!verifyGroup && selected < 0 && identifySlot >= 0) {
-        selected = identifySlot;
-        identify = true;
-        info = stationInfoJob;
-      }
-      if (!verifyGroup && selected < 0 && scanPending && !quiet) {
-        scanPending = false;
-        scanning = doScan = true;
-      }
-      if (!verifyGroup && selected < 0 && !doScan) {
-        selected = selectStationRead(configs, states, refreshRequested, readRetries,
-                                     cursor, now, remoteOnly || quiet);
-        readOnly = selected >= 0;
-      }
-      if (selected >= 0) {
-        config = configs[selected];
-        auto& state = states[selected];
-        generation = state.generation;
-        if (readOnly) {
-          const auto& retry = readRetries[selected];
-          retryRead = retry.pending && retry.matches(state);
-          manualRead = refreshRequested[selected] || (retryRead && retry.manuallyRequested);
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-          confirmationRead = awaitingConfirmation(state,now);
-#endif
-          refreshRequested[selected] = false;
-          state.reading = true;
+        if (plan.kind == WorkerKind::Scan) {
+          scanPending = false;
+          scanning = doScan = true;
         }
-      }
+        if (selected >= 0) {
+          config = configs[selected];
+          lh_worker_take(&states[selected], &readRetries[selected], &refreshRequested[selected],
+                         now, plan.kind, &job);
+        }
       }
       bleActive = selected >= 0 || doScan;
     }
     if (doScan) discoverStations();
     if (selected >= 0) {
+      const auto generation = job.generation;
+      const auto target = job.target;
+      const bool retryRead = job.retry;
       StationError error = StationError::None;
       int observed = -1;
       bool sent = false;
@@ -591,6 +549,11 @@ void bleWorker(void*) {
         const bool completed = accessPower(config, nullptr, observed, error, bleError, !info, info);
         waitForBleCleanup();
         Lock lock;
+#ifdef LH_NATIVE_IDF
+        static const char* const results[] = {"", "STATION_INFO_FAILED", "IDENTIFY_UNSUPPORTED", "IDENTIFY_FAILED"};
+        identifyResult = results[lh_identify_complete(found, foundCount, config.mac, stationInfo.name,
+                                                      completed, info, error == StationError::IdentifyUnsupported)];
+#else
         if (completed && info && !stationInfo.name[0]) {
           for (unsigned i = 0; i < foundCount; ++i) {
             if (!strcmp(found[i].mac, config.mac)) {
@@ -601,30 +564,28 @@ void bleWorker(void*) {
         }
         identifyResult = completed ? "" : info ? "STATION_INFO_FAILED" : error == StationError::IdentifyUnsupported
                          ? "IDENTIFY_UNSUPPORTED" : "IDENTIFY_FAILED";
+#endif
         identifySlot = -1;
       } else
       if (readOnly) {
         auto& retry = readRetries[selected];
         bool mayRead = true;
-        if (retryRead && retry.recoverAddress) {
+        if (job.recover) {
           refreshRetryAddress(config);
           Lock lock;
           const auto& state = states[selected];
-          mayRead = !blePaused && state.generation == generation &&
-                    (!remoteOnly || awaitingConfirmation(state, millis()));
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-          mayRead &= !dashboardTransfer && (!commissioningQuiet || awaitingConfirmation(state, millis()));
-#endif
           const uint32_t now = millis();
-          const int command = selectStationCommand(states, cursor, now);
-          if (command >= 0) {
-            const auto& pending = states[command];
-            bool refreshAllowed = !remoteOnly && slowGroupCommand(pending, now) && refreshBeforeSlowGroup(state, now);
+          bool blocked = blePaused;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
-            refreshAllowed &= !commissioningQuiet;
+          blocked |= dashboardTransfer;
+          const bool quiet = commissioningQuiet;
+#else
+          constexpr bool quiet = false;
 #endif
-            mayRead &= refreshAllowed || (preferGroupConfirmation(states, pending, now) && awaitingConfirmation(state, now));
-          }
+          mayRead = lh_worker_resume(&state, &job, now, blocked, remoteOnly || quiet);
+          uint8_t probeCursor = readCursor; // Recheck only, never consume a turn.
+          mayRead &= planWorker({configs, states, readRetries, refreshRequested, now},
+                                cursor, quiet, remoteOnly, identifySlot, scanPending, probeCursor, selected).resume;
         }
         bool ok = false;
         if (mayRead) {
@@ -634,102 +595,80 @@ void bleWorker(void*) {
                           config.id, retryRead ? 2U : 1U, observed);
           }
         }
-        bool becameConfirmed = false;
-        bool memoryDeferred = false;
+        ReadOutcome outcome;
         {
           Lock lock;
-          auto& state = states[selected];
-          state.reading = false;
-          if (state.generation != generation) retry = StationReadRetry{};
-          else if (mayRead) {
-            const uint32_t now = millis();
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
-            memoryDeferred = error == StationError::NoMemory && !remoteOnly &&
-                             !manualRead && !confirmationRead && retry.deferForMemory(state,now);
+          const bool defer = !remoteOnly;
+#else
+          constexpr bool defer = false;
 #endif
-            if (memoryDeferred) {
-              // Keep the worker attempt and reuse any recovery scan already performed.
-              if (retryRead) retry.recoverAddress = false;
-            } else if (!retryRead && !ok) {
-              // Give other due stations the radio before the second attempt.
-              if (!retry.matches(state)) retry = StationReadRetry{};
-              retry.generation = generation;
-              retry.dueMs = now + 350 + esp_random() % 301;
-              retry.pending = true;
-              retry.recoverAddress = bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT);
-              retry.manuallyRequested = manualRead;
-            } else {
-              retry = StationReadRetry{};
-              const bool wasConfirmed = state.commandConfirmed;
-              finishRead(state, generation, observed, now, error, bleError);
-              becameConfirmed = !wasConfirmed && state.commandConfirmed;
-            }
-          }
+          outcome = lh_worker_read_done(&states[selected], &retry, &job, millis(), mayRead, ok,
+                                        observed, error, bleError,
+                                        bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT),
+                                        defer, mayRead && !retryRead && !ok ? esp_random() : 0);
         }
-        if (memoryDeferred) Serial.printf("Station %u: background BLE read deferred for RAM\n",config.id);
+        if (outcome == ReadOutcome::Deferred) Serial.printf("Station %u: background BLE read deferred for RAM\n",config.id);
         else if (mayRead && !ok) logBleFailure(config.id, stationErrorName(error), bleError, retryRead ? 1U : 0U, config.addressType);
-        if (becameConfirmed) Serial.printf("Station %d: command target confirmed, observed=%d\n", config.id, observed);
+        if (outcome == ReadOutcome::Confirmed) Serial.printf("Station %d: command target confirmed, observed=%d\n", config.id, observed);
       } else {
-      bool retryDeferred = false;
-      for (unsigned attempt = commandAttempt; attempt < kCommandAttempts; ++attempt) {
-        { Lock lock; if (states[selected].generation != generation) break; }
-        if (recoverCommandAddress) {
-          refreshRetryAddress(config);
-          { Lock lock; if (states[selected].generation != generation) break; }
-        }
-        error = StationError::None;
-        observed = -1;
-        sent = accessPower(config, &target, observed, error, bleError);
-        if (sent && (remoteOnly || !v1WriteNeedsRetry(config,target,sent,observed))) break;
-        if (!sent) logBleFailure(config.id, stationErrorName(error), bleError, attempt, config.addressType);
-        if (attempt + 1 < kCommandAttempts) {
-          recoverCommandAddress = bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT);
-          const uint32_t backoff = 600 * (attempt + 1) + esp_random() % 301;
+        for (;;) {
+          bool current;
+          { Lock lock; current = states[selected].generation == generation; }
+          if (current && job.recover) {
+            refreshRetryAddress(config);
+            Lock lock;
+            current = states[selected].generation == generation;
+          }
+          if (current) {
+            error = StationError::None;
+            observed = -1;
+            sent = accessPower(config, &target, observed, error, bleError);
+            if (!sent) logBleFailure(config.id, stationErrorName(error), bleError, job.attempt, config.addressType);
+          }
+          const bool done = !current || lh_worker_write_done(config.bsid != 0, remoteOnly, target, sent, observed);
+          const uint32_t random = !done && job.attempt + 1U < kCommandAttempts ? esp_random() : 0;
+          bool confirmed = false;
+          uint32_t delay;
           {
             Lock lock;
-            retryDeferred = deferGroupCommandRetry(states[selected], generation, attempt,
-                                                   millis() + backoff, recoverCommandAddress);
+            delay = lh_worker_after_write(&states[selected], &job, millis(), random,
+                                          bleError == BLE_HS_HCI_ERR(BLE_ERR_CONN_ESTABLISHMENT),
+                                          sent, observed, error, bleError, done, &confirmed);
           }
-          if (retryDeferred) break;
-          vTaskDelay(pdMS_TO_TICKS(backoff));
+          if (delay == UINT32_MAX) break; // Group retry is back in the queue.
+          if (!delay) {
+            Serial.printf("Station %d: %s, %s, observed=%d, confirmed=%s\n", config.id,
+                          targetName(target), sent ? "sent" : stationErrorName(error), observed, confirmed ? "true" : "false");
+            break;
+          }
+          vTaskDelay(pdMS_TO_TICKS(delay));
         }
       }
-      if (!retryDeferred) {
-        bool confirmed = false;
-        {
-          Lock lock;
-          finish(states[selected], generation, sent, observed, millis(), error);
-          states[selected].bleError = bleError;
-          confirmed = states[selected].commandConfirmed && states[selected].generation == generation;
-        }
-        Serial.printf("Station %d: %s, %s, observed=%d, confirmed=%s\n", config.id,
-                      targetName(target), sent ? "sent" : stationErrorName(error), observed, confirmed ? "true" : "false");
-      }
-      }
-      cursor = (selected + 1) % kStations;
     }
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
     if (selected >= 0 || doScan) {
       bleStackFreeMin.store(uxTaskGetStackHighWaterMark(nullptr), std::memory_order_relaxed);
     }
 #endif
-    bool stopRemoteWorker;
+    uint32_t waitMs;
     {
       Lock lock;
-      bleActive = NimBLEDevice::getCreatedClientCount() != 0;
-      stopRemoteWorker = remoteOnly && blePaused && !bleActive;
+      bleActive = radioLink::active();
+      waitMs = lh_worker_exit(remoteOnly, blePaused, bleActive, selected, &cursor);
     }
-    if (stopRemoteWorker) {
+    if (!waitMs) {
       bleWorkerAvailable = false;
       vTaskDelete(nullptr);
     }
-    vTaskDelay(pdMS_TO_TICKS(selected >= 0 ? 150 : 20));
+    vTaskDelay(pdMS_TO_TICKS(waitMs));
   }
 }
 
 #include "matter_config_io.h"
 #include "rs_matter_adapter.h"
 #include "matter_status.h"
+#include "rs_commands.h"
 #include "device_maintenance.h"
 #include "rs_backup.h"
 #include "matter_config_route.h"
@@ -745,7 +684,6 @@ void statusRoute() {
 }
 
 
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
 struct OtaFlashWriter {
   const esp_partition_t* target = nullptr;
   esp_ota_handle_t handle = 0;
@@ -764,14 +702,6 @@ struct OtaFlashWriter {
     return slot && esp_ota_end(handle) == ESP_OK && esp_ota_set_boot_partition(slot) == ESP_OK;
   }
 };
-#else
-struct OtaFlashWriter {
-  bool begin(uint32_t size) { return Update.begin(size, U_FLASH); }
-  bool write(uint8_t* bytes, size_t count) { return Update.write(bytes, count) == count; }
-  void abort() { Update.abort(); }
-  bool commit() { return Update.end(); }
-};
-#endif
 
 struct FirmwareOtaIO {
   mbedtls_sha256_context sha;
@@ -805,13 +735,15 @@ void cancelOta(const char* error) {
   otaToken = otaOwner = "";
   blePaused = false;
 }
+OtaState otaState() {
+  return {otaPrepared, otaUploading, otaSucceeded, otaCandidateReady};
+}
 bool sameOtaOwner() {
   const int index = sessionIndex();
-  const String origin = server.header("Origin");
   return index >= 0 && !sessions[index].bootstrap && otaPrepared &&
          equalSecret(sessions[index].token, otaOwner) &&
          equalSecret(server.header("X-OTA-Token"), otaToken) &&
-         (!origin.length() || origin == "http://" + server.hostHeader());
+         requestOriginMatches();
 }
 #include "rs_slot.h"
 void acceptOtaBytes(uint8_t* bytes, size_t count) {
@@ -821,27 +753,35 @@ void acceptOtaBytes(uint8_t* bytes, size_t count) {
   const char* error = otaStream.feed(bytes, count, partition->size);
   if (error) cancelOta(error);
 }
+UploadAction uploadAction(UploadEvent event, bool owner = false) {
+  if (event == UploadEvent::Start) {
+    Lock lock;
+    return lh_upload_event(otaState(), event, otaRequestAuthorized, otaStream.started, blePaused, bleActive, owner);
+  }
+  // Body callbacks use the admitted request without touching shared radio state.
+  return lh_upload_event(otaState(), event, otaRequestAuthorized, otaStream.started, false, false, owner);
+}
 void beginOtaUpload() {
   otaRequestAuthorized = sameOtaOwner();
-  if (!otaRequestAuthorized) return;
-  if (otaUploading || otaStream.started || !blePaused || bleActive) { cancelOta("OTA_INVALID"); return; }
+  const auto action = uploadAction(UploadEvent::Start);
+  if (action == UploadAction::Ignore) return;
+  if (action != UploadAction::Begin) { cancelOta("OTA_INVALID"); return; }
   otaSucceeded = otaCandidateReady = false;
   otaUploading = true; otaError = ""; otaStream.reset();
 }
 void finishOtaUpload() {
-  if (!otaRequestAuthorized || !otaUploading) return;
+  if (uploadAction(UploadEvent::End) != UploadAction::Finish) return;
   const char* error = otaStream.finish();
   if (error) { cancelOta(error); return; }
   // Select the boot slot only after accepting the complete HTTP request.
   otaUploading = false; otaCandidateReady = true;
 }
 void abortOtaUpload() {
-  if (otaRequestAuthorized && (otaUploading || otaStream.started)) cancelOta("OTA_ABORTED");
+  if (uploadAction(UploadEvent::Abort) == UploadAction::Cancel) cancelOta("OTA_ABORTED");
   otaRequestAuthorized = false;
 }
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
 void rejectRawOta(int status, const char* error) {
-  // RAW_START runs before WebServer clears headers from the prior response.
   server.clearResponseHeaders();
   fail(status, error);
   server.client().stop();
@@ -854,14 +794,14 @@ void rawOtaUpload() {
       if (!otaRequestAuthorized) { rejectRawOta(403, "LOGIN_REQUIRED"); break; }
       const auto* slot = esp_ota_get_next_update_partition(nullptr);
       const size_t size = server.requestBodySize();
-      if (server.header("Content-Type") != "application/octet-stream" || !slot ||
-          size < kOtaHeaderSize + 288 || size > slot->size + kOtaHeaderSize) {
+      if (!lh_upload_raw_valid(server.header("Content-Type") == "application/octet-stream",
+                               size, slot ? slot->size : 0, kOtaHeaderSize)) {
         cancelOta("OTA_INVALID"); rejectRawOta(400, "OTA_INVALID");
       }
       break;
     }
     case RAW_WRITE:
-      if (otaRequestAuthorized && otaUploading) acceptOtaBytes(raw.buf, raw.currentSize);
+      if (uploadAction(UploadEvent::Data) == UploadAction::Feed) acceptOtaBytes(raw.buf, raw.currentSize);
       break;
     case RAW_END: finishOtaUpload(); break;
     case RAW_ABORTED: abortOtaUpload(); break;
@@ -882,7 +822,7 @@ void otaUpload() {
   switch (upload.status) {
     case UPLOAD_FILE_START: beginOtaUpload(); break;
     case UPLOAD_FILE_WRITE:
-      if (otaRequestAuthorized && otaUploading) acceptOtaBytes(upload.buf, upload.currentSize);
+      if (uploadAction(UploadEvent::Data) == UploadAction::Feed) acceptOtaBytes(upload.buf, upload.currentSize);
       break;
     case UPLOAD_FILE_END: finishOtaUpload(); break;
     case UPLOAD_FILE_ABORTED: abortOtaUpload(); break;
@@ -893,19 +833,22 @@ void otaUpload() {
 void configureRemoteRoutes();
 void configureMaintenanceRoutes() {
   server.on("/api/device", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     if (otaPrepared || blePaused || restartPending || portalRequested) { fail(409, "BLE_BUSY"); return; }
     if (localWifiMode) { Lock lock; if (occupied(false) || restartPending) { fail(409,"BLE_BUSY"); return; } }
     StaticJsonDocument<256> doc;
     if (!readBody(doc)) return;
     if (!doc["name"].is<const char*>() || !validDeviceName(doc["name"])) { fail(400, "DEVICE_NAME_INVALID"); return; }
-    const String name = doc["name"].as<String>();
+    const char* name = doc["name"];
+    if(doc["name"].as<JsonString>().size()!=strlen(name)){fail(400,"DEVICE_NAME_INVALID");return;}
     const bool saved = bundledSettings
-      ? saveBridgeSettings(configs,nextHueId,roomName.c_str(),name.c_str(),gpioButtons)
-      : prefs.putString("dev_name",name)==name.length();
+      ? saveBridgeSettings(configs,nextHueId,roomName.c_str(),name,gpioButtons)
+      : prefs.putString("dev_name",name)==strlen(name);
     if (!saved) { fail(500, "SAVE_FAILED"); return; }
     customDeviceName = hostname = apName = name;
-    WiFi.setHostname(hostname.c_str()); wifiManager.setHostname(hostname);
+    WiFi.setHostname(hostname.c_str());
     matterSetHostname(hostname);
     doc.clear(); doc["saved"] = true; doc["hostname"] = hostname; doc["setup_ssid"] = apName;
     doc["url"] = "http://" + hostname + ".local/";
@@ -917,7 +860,9 @@ void configureMaintenanceRoutes() {
   server.on("/api/ota/slot", HTTP_GET, slotStatus);
   server.on("/api/ota/slot", HTTP_POST, switchSlot);
   server.on("/api/ota/prepare", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     if (!esp_ota_get_next_update_partition(nullptr)) { fail(409, "OTA_UNAVAILABLE"); return; }
     { Lock lock; if (otaPrepared || blePaused || occupied(false)) { fail(409, "BLE_BUSY"); return; }
       blePaused = true; otaPrepared = true; }
@@ -932,24 +877,29 @@ void configureMaintenanceRoutes() {
     sendJson(202, doc);
   });
   server.on("/api/ota", HTTP_GET, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true)) return;
+#endif
     StaticJsonDocument<192> doc; doc["prepared"] = otaPrepared;
-    doc["ready"] = otaPrepared && !bleActive && !otaUploading && !otaSucceeded && !otaCandidateReady; doc["uploading"] = otaUploading;
+    doc["ready"] = lh_ota_ready(otaState(), bleActive); doc["uploading"] = otaUploading;
     const auto* partition = esp_ota_get_next_update_partition(nullptr);
     doc["max_bytes"] = partition ? partition->size : 0;
     sendJson(200, doc);
   });
   server.on("/api/ota/cancel", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
-    if (otaUploading || otaSucceeded || otaCandidateReady) { fail(409, "BLE_BUSY"); return; }
+#endif
+    if (!lh_ota_can_cancel(otaState())) { fail(409, "BLE_BUSY"); return; }
     cancelOta(""); StaticJsonDocument<32> doc; doc["cancelled"] = true; sendJson(200, doc);
   });
   server.on("/api/ota", HTTP_POST, [] {
     if (!authenticated(true)) { if (otaRequestAuthorized) cancelOta("LOGIN_REQUIRED"); otaRequestAuthorized = false; return; }
     if (!otaRequestAuthorized) { fail(403, "LOGIN_REQUIRED"); return; }
+    const auto action = uploadAction(UploadEvent::Commit, sameOtaOwner());
     otaRequestAuthorized = false;
-    if (otaCandidateReady && otaStream.started) {
-      if (!sameOtaOwner()) { cancelOta("LOGIN_REQUIRED"); fail(403, "LOGIN_REQUIRED"); return; }
+    if (action == UploadAction::Denied) { cancelOta("LOGIN_REQUIRED"); fail(403, "LOGIN_REQUIRED"); return; }
+    if (action == UploadAction::Commit) {
       if (!otaIo.flash.commit()) { cancelOta("OTA_WRITE_FAILED"); fail(400, "OTA_WRITE_FAILED"); return; }
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
       logC3MemoryHeadroom("ota");
@@ -999,9 +949,26 @@ bool replaceWebSession(const String& salt,const String& hash,bool enabled,
   return true;
 }
 
+#ifdef LH_NATIVE_IDF
+static bool authorizeRoute(uint8_t policy) {
+  // The upload callback validates the owner and token before any flash write.
+  if (policy==8) return true;
+  int index=(policy&3)?sessionIndex():-1;
+  uint8_t session=index<0?0:sessions[index].bootstrap?1:2;
+  bool key=index<0 && (policy&3)==1 && accessKey.length() && equalSecret(server.header("X-API-Key"),accessKey);
+  bool json=(policy&4)!=0;
+  auto code=lh_api_access(policy,session,key,json && requestOriginMatches(),
+                          json && server.header("Content-Type").startsWith("application/json"));
+  if (!code) return true;
+  fail(code,code==428?"PASSWORD_REQUIRED":code==403?"ORIGIN_DENIED":
+            code==415?"JSON_REQUIRED":"LOGIN_REQUIRED");
+  return false;
+}
+#endif
 void configureRoutes() {
-  const char* headers[] = {"X-API-Key", "Origin", "Content-Type", "Cookie", "X-OTA-Token", "If-None-Match"};
-  server.collectHeaders(headers, sizeof(headers) / sizeof(*headers));
+#ifdef LH_NATIVE_IDF
+  server.dashboardRoutes(authorizeRoute);
+#endif
   configureMaintenanceRoutes();
   configureRsMaintenanceRoutes();
   configureBackupRoutes();
@@ -1033,6 +1000,7 @@ void configureRoutes() {
     const uint32_t started = millis();
     Serial.printf("Web UI begin: bytes=%u, free_8bit=%u, largest_8bit=%u\n",
                   unsigned(sizeof(WEB_UI_GZIP)), matterDataFree(), matterDataLargest());
+    server.beginDashboard(usingLocalWifi());
     server.setContentLength(sizeof(WEB_UI_GZIP));
     server.send(200, "text/html; charset=utf-8", "");
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
@@ -1054,34 +1022,51 @@ void configureRoutes() {
     sendJson(200,doc);
   });
   server.on("/api/network", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     StaticJsonDocument<128> doc;
     if (!readBody(doc)) return;
-    if (!doc["mode"].is<const char*>() || strcmp(doc["mode"],"home")) { fail(400,"NETWORK_MODE_INVALID"); return; }
-    if (!localWifiMode) { doc.clear(); doc["saved"] = true; doc["restarting"] = false; sendJson(200,doc); return; }
+    uint16_t plan;
     {
       Lock lock;
-      if (occupied(false) || otaPrepared || blePaused || restartPending) { fail(409,"BLE_BUSY"); return; }
-      if (!saveNetworkMode(prefs,NetworkMode::Home)) { fail(500,"SAVE_FAILED"); return; }
-      blePaused = true; restartPending = true; restartAt = millis();
+#ifdef LH_NATIVE_IDF
+      plan=lh_network_change(true,doc["mode"]=="home",localWifiMode,occupied(false),
+                             otaPrepared,blePaused,restartPending,portalRequested);
+#else
+      plan=!doc["mode"].is<const char*>() || strcmp(doc["mode"],"home") ? 400 :
+           !localWifiMode ? 200 : occupied(false) || otaPrepared || blePaused || restartPending ? 409 : 202;
+#endif
+      if (plan==202) {
+        if (!saveNetworkMode(prefs,NetworkMode::Home)) plan=500;
+        else {blePaused=true;restartPending=true;restartAt=millis();}
+      }
     }
+    if (plan==400) {fail(400,"NETWORK_MODE_INVALID");return;}
+    if (plan==200) {doc.clear();doc["saved"]=true;doc["restarting"]=false;sendJson(200,doc);return;}
+    if (plan!=202) {fail(plan,plan==409?"BLE_BUSY":"SAVE_FAILED");return;}
     doc.clear(); doc["saved"] = true; doc["restarting"] = true; sendJson(200,doc);
     restartAt = millis();
   });
   server.on("/api/username", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     StaticJsonDocument<512> doc;
     if (!readBody(doc)) return;
-    bool enabled; const char* name;
-    if (!parseWebUsername(doc.as<JsonVariantConst>(),enabled,name)) { fail(400,"USERNAME_INVALID"); return; }
-    if (doc.containsKey("remember_session") && !doc["remember_session"].is<bool>()) { fail(400,"JSON_INVALID"); return; }
+    bool enabled=false, remember=false;
+    const char* name="";
     const int session=sessionIndex();
-    const bool remember=doc["remember_session"] | (session>=0 && sessions[session].remembered);
+    const auto error=accountOptions(doc.as<JsonVariantConst>(),session>=0 && sessions[session].remembered,
+                                    enabled,name,remember);
+    if (error) { fail(400,error==1 ? "USERNAME_INVALID" : "JSON_INVALID"); return; }
     if (!replaceWebSession(webSalt,webHash,enabled,String(name),remember)) { fail(500,"SAVE_FAILED"); return; }
     doc.clear(); doc["saved"] = true; sendJson(200,doc);
   });
   server.on("/api/key", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     StaticJsonDocument<128> doc;
     if (!readBody(doc)) return;
     if (!doc["confirm"].is<bool>() || !doc["confirm"].as<bool>()) { fail(400,"KEY_CONFIRM_REQUIRED"); return; }
@@ -1101,29 +1086,31 @@ void configureRoutes() {
     if (localWifiMode) restartAt = millis();
   });
   server.on("/api/login", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!sameOriginJson()) return;
+#endif
     StaticJsonDocument<512> doc;
     if (!readBody(doc)) return;
-    if (loginBlocked && millis() - loginBlockedAt < 30000) { fail(429, "LOGIN_THROTTLED"); return; }
-    if (loginBlocked) { loginBlocked = false; loginFailures = 0; }
+    if (lh_login_blocked(&loginLimit,millis())) { fail(429, "LOGIN_THROTTLED"); return; }
     const String password = doc["password"].as<String>();
     const bool bootstrap = !webHash.length();
     const bool usernameValid = bootstrap || !webUsernameEnabled ||
       (doc["username"].is<const char*>() && equalSecret(doc["username"].as<String>(),webUsername));
     const bool valid = usernameValid && doc["password"].is<const char*>() && password.length() <= 128 &&
       (bootstrap ? equalSecret(password, accessKey) : equalSecret(passwordHash(password, webSalt), webHash));
+    lh_login_result(&loginLimit,valid,millis());
     if (!valid) {
-      if (++loginFailures >= 5) { loginBlocked = true; loginBlockedAt = millis(); }
       fail(401, "LOGIN_FAILED"); return;
     }
-    loginFailures = 0;
     const String token=randomHex(24);
     if (token.length()!=48) { fail(503,"OUT_OF_MEMORY"); return; }
     issueSession(bootstrap,token);
     doc.clear(); doc["password_required"] = bootstrap; sendJson(200, doc);
   });
   server.on("/api/buttons", HTTP_GET, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true)) return;
+#endif
     StaticJsonDocument<1024> doc;
     auto wakePins = doc.createNestedArray("wake_pins");
     for (int pin = 0; pin <= 48; ++pin) if (remoteWakePin(pin)) wakePins.add(pin);
@@ -1134,7 +1121,9 @@ void configureRoutes() {
     sendJson(200,doc);
   });
   server.on("/api/buttons", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     StaticJsonDocument<512> doc;
     if (!readBody(doc)) return;
     ButtonBinding proposed[2];
@@ -1155,7 +1144,9 @@ void configureRoutes() {
     applyButtonPins();doc.clear();doc["saved"]=true;sendJson(200,doc);
   });
   server.on("/api/account", HTTP_GET, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true, true)) return;
+#endif
     StaticJsonDocument<512> doc;
     doc["alexa_protocol"] = "matter"; doc["matter_ready"] = matterReady.load() && bleWorkerAvailable.load();
     doc["password_required"] = !webHash.length();
@@ -1174,7 +1165,9 @@ void configureRoutes() {
     sendJson(200, doc);
   });
   server.on("/api/password", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true, true) || !sameOriginJson()) return;
+#endif
     StaticJsonDocument<768> doc;
     if (!readBody(doc)) return;
     if (!doc["password"].is<const char*>()) { fail(400, "PASSWORD_LENGTH"); return; }
@@ -1189,7 +1182,9 @@ void configureRoutes() {
     doc.clear(); doc["saved"] = true; sendJson(200, doc);
   });
   server.on("/api/logout", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true, true) || !sameOriginJson()) return;
+#endif
     const int index=sessionIndex();
     if (index>=0 && sessions[index].remembered) {
       if (!saveWebAccount(webSalt,webHash,webUsernameEnabled,webUsername,"")) { fail(500,"SAVE_FAILED"); return; }
@@ -1199,70 +1194,57 @@ void configureRoutes() {
     server.sendHeader("Set-Cookie", "LHSESSION=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
     StaticJsonDocument<64> doc; doc["logged_out"] = true; sendJson(200, doc);
   });
-  server.on("/api/refresh", HTTP_POST, [] {
-    if (!mutationAllowed()) return;
-    if (!bleWorkerAvailable.load()) { fail(503,bleStartupError.load()); return; }
-    { Lock lock; for (unsigned i = 0; i < kStations; ++i) if (configs[i].mac[0]) refreshRequested[i] = true; }
-    StaticJsonDocument<64> doc; doc["accepted"] = true; sendJson(202, doc);
-  });
+  server.on("/api/refresh", HTTP_POST, refreshRoute);
   server.on("/api/status", HTTP_GET, statusRoute);
-  server.on("/api/power", HTTP_POST, [] {
-    if (!mutationAllowed()) return;
-    if (!bleWorkerAvailable.load()) { fail(503,bleStartupError.load()); return; }
-    StaticJsonDocument<256> doc;
-    if (!readBody(doc)) return;
-    Target target;
-    const bool configuredOff = doc["state"].is<const char*>() && !strcmp(doc["state"],"off");
-    const bool targetValid = configuredOff ? (target = Target::Sleep,true) :
-      (doc["state"].is<const char*>() && parseTarget(doc["state"],target,true));
-    if (!targetValid) { fail(400, "STATE_INVALID"); return; }
-    int slot = -1;
-    if (doc["station"].is<int>() && doc["station"].as<int>() >= 1 && doc["station"].as<int>() <= static_cast<int>(kStations))
-      slot = doc["station"].as<int>();
-    else if (!doc["station"].is<const char*>() || strcmp(doc["station"], "all") != 0) {
-      fail(400, "STATION_INVALID"); return;
-    }
-    if (!queueTarget(slot, target, configuredOff)) { fail(409, "NO_STATION"); return; }
-    doc.clear(); doc["accepted"] = true;
-    sendJson(202, doc);
-  });
-  server.on("/api/scan", HTTP_POST, [] {
-    if (!mutationAllowed()) return;
-    if (!bleWorkerAvailable.load()) { fail(503,bleStartupError.load()); return; }
-    bool queued = false;
-    { Lock lock; if (blePaused || otaPrepared) { fail(409, "BLE_BUSY"); return; } if (!scanning) { queued = !scanPending; scanPending = true; } }
-    if (queued) Serial.println("BLE discovery: queued (read-only).");
-    StaticJsonDocument<64> doc; doc["accepted"] = true; sendJson(202, doc);
-  });
+  server.on("/api/power", HTTP_POST, powerRoute);
+  server.on("/api/scan", HTTP_POST, scanRoute);
   server.on("/api/config", HTTP_POST, [] {
     matterSaveConfiguration();
   });
   server.on("/api/wifi", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!mutationAllowed()) return;
-    { Lock lock; if (occupied(false) || otaPrepared) { fail(409, "BLE_BUSY"); return; }
-      if (restartPending || portalRequested) { fail(409,"BLE_BUSY"); return; }
-      if (!requestWifiSetup(prefs)) { fail(500,"SAVE_FAILED"); return; }
-      blePaused = true; portalRequested = true;
+#endif
+    uint16_t plan;
+    {
+      Lock lock;
+#ifdef LH_NATIVE_IDF
+      plan=lh_network_change(false,true,localWifiMode,occupied(false),otaPrepared,blePaused,
+                             restartPending,portalRequested);
+#else
+      plan=occupied(false) || otaPrepared || restartPending || portalRequested ? 409 : 202;
+#endif
+      if (plan==202) {
+        if (!requestWifiSetup(prefs)) plan=500;
+        else {blePaused=true;portalRequested=true;}
+      }
     }
+    if (plan!=202) {fail(plan,plan==409?"BLE_BUSY":"SAVE_FAILED");return;}
     StaticJsonDocument<96> doc; doc["setup_ssid"] = apName; doc["accepted"] = true;
     sendJson(202, doc);
   });
   server.on("/api/matter", HTTP_GET, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true)) return;
+#endif
     StaticJsonDocument<1024> doc; matterPrivateInfo(doc, true); sendJson(200, doc);
   });
   server.on("/api/matter/commissioning", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     StaticJsonDocument<64> request;
     if (!readBody(request)) return;
     if (!request.is<JsonObject>() || request.size()) { fail(400, "JSON_INVALID"); return; }
     if (!matterOpenCommissioning()) { fail(409, "MATTER_NOT_READY"); return; }
-    StaticJsonDocument<64> doc; doc["accepted"] = true; sendJson(202, doc);
+    radioAccepted();
   });
   server.onNotFound([] {
-    const String uri = server.uri();
+#ifndef LH_NATIVE_IDF
+    const String& uri = server.uri();
     if(uri=="/api/room"||uri=="/api/maintenance"||uri=="/api/configuration-backup"){
-      if(authenticated(true))fail(404,"NOT_FOUND");return;
+      if(authenticated(true))fail(404,"NOT_FOUND");
+      return;
     }
     if (uri == "/api/status" || uri == "/api/power" || uri == "/api/config" ||
         uri == "/api/scan" || uri == "/api/wifi" || uri == "/api/refresh" ||
@@ -1272,31 +1254,44 @@ void configureRoutes() {
       if (authenticated()) fail(404, "NOT_FOUND");
       return;
     }
+#endif
     fail(404, "NOT_FOUND");
   });
 }
 
-void persistWifiCredentials() {
+bool persistWifiCredentials() {
   wifi_config_t config{};
-  if (WiFi.status() != WL_CONNECTED || esp_wifi_get_config(WIFI_IF_STA, &config) != ESP_OK) return;
-  // WiFiManager saves credentials; explicitly retain FLASH storage for this core.
+#ifdef LH_NATIVE_IDF
+  bool ok=lh_network_persist(WiFi.status()==WL_CONNECTED,&config,[](void* p,uint8_t op){
+    auto* cfg=static_cast<wifi_config_t*>(p);
+    if (!op) return esp_wifi_get_config(WIFI_IF_STA,cfg)==ESP_OK;
+    auto err=op==1?esp_wifi_set_storage(WIFI_STORAGE_FLASH):esp_wifi_set_config(WIFI_IF_STA,cfg);
+    if (err!=ESP_OK) Serial.println("WIFI_SAVE_FAILED");
+    return err==ESP_OK;
+  });
+  mbedtls_platform_zeroize(&config,sizeof(config));
+  return ok;
+#else
+  if (WiFi.status() != WL_CONNECTED || esp_wifi_get_config(WIFI_IF_STA, &config) != ESP_OK) return false;
   const esp_err_t storage = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
   const esp_err_t saved = storage == ESP_OK ? esp_wifi_set_config(WIFI_IF_STA, &config) : storage;
   if (saved != ESP_OK) Serial.println("WIFI_SAVE_FAILED");
   memset(&config, 0, sizeof(config));
+  return saved == ESP_OK;
+#endif
 }
 
 void emitDeviceInfo() {
-  StaticJsonDocument<512> doc;
-  doc["protocol"] = 1; doc["version"] = LH_FIRMWARE_VERSION;
-  doc["api_key"] = accessKey; doc["setup_ssid"] = apName;
-  doc["wifi_connected"] = WiFi.status() == WL_CONNECTED;
-  doc["password_set"] = webHash.length() > 0;
-  doc["network_mode"] = localWifiMode ? "local" : "home";
-  const bool networkAvailable = localWifiMode ? localApReady : WiFi.status() == WL_CONNECTED;
-  if (networkAvailable) doc["url"] = "http://" + bridgeAddress().toString() + "/";
-  else doc["url"] = nullptr;
-  sendSerialJson("LH_INFO ",doc);
+  const bool connected=WiFi.status()==WL_CONNECTED;
+  const bool available=localWifiMode ? localApReady : connected;
+  char url[24]{};
+  if(available) {
+    const auto addr=bridgeAddress();
+    snprintf(url,sizeof(url),"http://%u.%u.%u.%u/",addr[0],addr[1],addr[2],addr[3]);
+  }
+  const SerialDevice data{accessKey.c_str(),apName.c_str(),available ? url : nullptr,
+                          connected,webHash.length()!=0,localWifiMode};
+  sendSerialJson(1,&data);
 }
 
 void emitWifiInfo() {
@@ -1306,41 +1301,31 @@ void emitWifiInfo() {
     memcmp(config.ap.password,accessKey.c_str(),24) == 0 && config.ap.password[24] == 0;
   const bool nameMatches = code == ESP_OK && config.ap.ssid_len == apName.length() &&
     memcmp(config.ap.ssid,apName.c_str(),apName.length()) == 0;
-  StaticJsonDocument<768> doc;
-  doc["protocol"] = 1; doc["version"] = LH_FIRMWARE_VERSION;
-  doc["mode"] = static_cast<unsigned>(WiFi.getMode()); doc["setup_boot"] = wifiSetupBoot;
-  doc["ap_config_error"] = static_cast<int>(code);
-  doc["key_matches"] = keyMatches; doc["name_matches"] = nameMatches;
-  doc["auth"] = code == ESP_OK ? static_cast<int>(config.ap.authmode) : -1;
-  doc["cipher"] = code == ESP_OK ? static_cast<int>(config.ap.pairwise_cipher) : -1;
-  doc["channel"] = code == ESP_OK ? config.ap.channel : 0;
-  doc["pmf_required"] = code == ESP_OK && config.ap.pmf_cfg.required;
-  doc["clients"] = WiFi.softAPgetStationNum();
-  doc["joins"] = wifiApJoins.load(); doc["leaves"] = wifiApLeaves.load();
-  doc["last_reason"] = wifiApReason.load();
-  doc["free_data_heap"] = matterDataFree(); doc["largest_data_block"] = matterDataLargest();
+  const SerialWifi data{static_cast<uint32_t>(WiFi.getMode()),code,
+    code==ESP_OK ? int(config.ap.authmode) : -1,
+    code==ESP_OK ? int(config.ap.pairwise_cipher) : -1,
+    code==ESP_OK ? uint32_t(config.ap.channel) : 0u,uint32_t(WiFi.softAPgetStationNum()),
+    wifiApJoins.load(),wifiApLeaves.load(),wifiApReason.load(),
+    uint32_t(matterDataFree()),uint32_t(matterDataLargest()),wifiSetupBoot,keyMatches,nameMatches,
+    code==ESP_OK && config.ap.pmf_cfg.required};
   memset(&config,0,sizeof(config));
-  sendSerialJson("LH_WIFI_INFO ",doc);
+  sendSerialJson(2,&data);
 }
 void processSerial() {
-  static char line[80]; static unsigned length = 0; static bool overflow = false;
-  while (Serial.available()) {
-    const char c = Serial.read();
-    if (c == '\r') continue;
-    if (c == '\n') {
-      line[length] = 0;
-      if (!overflow && strcmp(line, "LH_INFO") == 0) emitDeviceInfo();
-      if (!overflow && strcmp(line, "LH_WIFI_INFO") == 0) emitWifiInfo();
-      if (!overflow && strcmp(line, "LH_MATTER_INFO") == 0) emitMatterInfo();
-      if (!overflow && strcmp(line, "LH_RESET_WEB_PASSWORD") == 0) {
+  static SerialLine line{};
+  while(Serial.available()) {
+    const int c=Serial.read();
+    if(c<0)break;
+    switch(lh_serial_byte(&line,uint8_t(c))) {
+      case 1: emitDeviceInfo();break;
+      case 2: emitWifiInfo();break;
+      case 3: emitMatterInfo();break;
+      case 4:
         prefs.remove("web_auth"); webSalt = ""; webHash = ""; rememberedSessionHash = "";
         webUsernameEnabled = false; webUsername = "";
         for (auto& session : sessions) session.token = "";
-        Serial.println("LH_PASSWORD_RESET");
-      }
-      length = 0; overflow = false;
-    } else if (length < sizeof(line) - 1 && !overflow) line[length++] = c;
-    else overflow = true;
+        Serial.println("LH_PASSWORD_RESET");break;
+    }
   }
 }
 
@@ -1354,7 +1339,7 @@ bool loadStations() {
     std::unique_ptr<StationConfig[]> restored(new (std::nothrow) StationConfig[kStations]);
     if (!restored || !doc.capacity()) return false;
     std::string error;
-    if (!deserializeJson(doc, saved)) {
+    if (!deserializeJson(doc, saved.begin(), saved.length())) {
       const bool legacy = doc.is<JsonArray>();
       uint32_t counter = legacy ? 6 : doc["next_id"].as<uint32_t>();
       if (parseStationList(legacy ? doc.as<JsonVariantConst>() : doc["stations"].as<JsonVariantConst>(),
@@ -1414,14 +1399,11 @@ void startServices() {
     }
     bool startBle() {
       Serial.println("Initializing BLE ...");
-      return NimBLEDevice::init("Lighthouse Bridge");
+      return bridgeBle::init("Lighthouse Bridge");
     }
     void failed(const char* code) {
       if (strcmp(bleStartupError.load(),"BLE_STARTING") == 0)
         bleStartupError = strcmp(code,"MATTER_START_FAILED") == 0 ? matterError.load() : code;
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-      if (!MatterBridgeInitializer::started() && MDNS.begin(hostname.c_str())) MDNS.addService("http","tcp",80);
-#endif
       Serial.printf("BLE startup failed: error=%s, free=%u, largest=%u; HTTP recovery remains available.\n",
         bleStartupError.load(),ESP.getFreeHeap(),ESP.getMaxAllocHeap());
     }
@@ -1439,6 +1421,8 @@ void startServices() {
   emitDeviceInfo();
 }
 
+#include "rs_setup.h"
+
 void setup() {
   Serial.begin(115200);
   FactoryResetStorage resetStorage;
@@ -1453,10 +1437,10 @@ void setup() {
     roomName=prefs.getString("room_name","");
     if(roomName.length()&&!validRoomName(roomName.c_str()))roomName="";
     customDeviceName=prefs.getString("dev_name","");
-    const String savedButtons=prefs.getString("gpio_buttons","");
+    String savedButtons=prefs.getString("gpio_buttons","");
     if (savedButtons.length()) {
       StaticJsonDocument<384> doc;ButtonBinding restored[2];
-      if (!deserializeJson(doc,savedButtons) && parseButtons(doc.as<JsonVariantConst>(),restored))
+      if (!deserializeJson(doc,savedButtons.begin(),savedButtons.length()) && parseButtons(doc.as<JsonVariantConst>(),restored))
         for(unsigned i=0;i<2;++i) gpioButtons[i]=restored[i];
       else Serial.println("GPIO_BUTTON_CONFIG_INVALID: buttons disabled.");
     }
@@ -1479,8 +1463,9 @@ void setup() {
     }
     if (kind) wifiApEvent.store(kind);
   });
-  WiFi.mode(localWifiMode || wifiSetupBoot ? WIFI_AP : WIFI_STA);
-  if (!localWifiMode && !wifiSetupBoot) WiFi.enableIPv6();
+  const auto networkStart = lh_network_start(localWifiMode,wifiSetupBoot);
+  WiFi.mode(networkStart == NetworkStart::Home ? WIFI_STA : WIFI_AP);
+  if (networkStart == NetworkStart::Home) WiFi.enableIPv6();
   accessKey = prefs.getString("access_key", "");
   if (accessKey.length() != 24) {
     accessKey = randomHex(12);
@@ -1489,155 +1474,53 @@ void setup() {
     }
   }
   webBootId=randomHex(8);
-  const String authentication = prefs.getString("web_auth", "");
+  String authentication = prefs.getString("web_auth", "");
   if (authentication.length()) {
     StaticJsonDocument<512> doc;
-    if (!deserializeJson(doc, authentication)) {
+    if (!deserializeJson(doc, authentication.begin(),authentication.length())) {
       webSalt = doc["salt"].as<String>(); webHash = doc["hash"].as<String>();
       webUsernameEnabled = doc["username_enabled"].as<bool>();
       webUsername = storedWebUsername(doc.as<JsonVariantConst>());
       rememberedSessionHash=doc["remembered_session_hash"].as<String>();
-      if (rememberedSessionHash.length()!=64) rememberedSessionHash="";
-      if (webSalt.length() != 32 || webHash.length() != 64) { webSalt = ""; webHash = ""; rememberedSessionHash=""; }
+      const auto auth=lh_auth_record(webSalt.length(),webHash.length(),rememberedSessionHash.length());
+      if(auth<2)rememberedSessionHash="";
+      if(!auth){webSalt="";webHash="";}
     }
   }
   // NetworkInterface::macAddress can return zeros before its netif exists.
   // Derive the same STA suffix independently of asynchronous Wi-Fi startup.
   uint8_t stationMac[6]{};
-  char suffixBytes[7];
   if (esp_read_mac(stationMac, ESP_MAC_WIFI_STA) != ESP_OK) {
     Serial.println("DEVICE_MAC_READ_FAILED");
     restartBridge();
     return;
   }
-  snprintf(suffixBytes, sizeof(suffixBytes), "%02X%02X%02X", stationMac[3], stationMac[4], stationMac[5]);
-  String suffix = suffixBytes;
-  apName = "Lighthouse-Bridge-Setup-" + suffix;
-  hostname = "lighthouse-bridge-" + suffix;
-  hostname.toLowerCase();
-  if (validDeviceName(customDeviceName.c_str())) hostname = apName = customDeviceName;
-  else customDeviceName = "";
+  RsNames names{};
+  if(!lh_device_names(customDeviceName.c_str(),stationMac,&names)) customDeviceName="";
+  apName=names.ap;
+  hostname=names.host;
   WiFi.setHostname(hostname.c_str());
   Serial.printf("\nLH-Bridge %s\n", LH_FIRMWARE_VERSION);
-  Serial.println("Setup Wi-Fi / API key: " + accessKey);
+  Serial.print("Setup Wi-Fi / API key: ");Serial.println(accessKey);
   Serial.println("Web login: first use the key, then your own password; username is optional.");
   emitDeviceInfo();
-  wifiManager.setDebugOutput(false);
-  wifiManager.setTitle("Lighthouse Bridge");
-  wifiManager.setShowInfoUpdate(false);
-  // Keep firmware updates on the authenticated main interface. First-match
-  // handlers precede WiFiManager's built-in raw-BIN updater in the pinned library.
-  wifiManager.setWebServerCallback([] {
-    auto denied = [] { wifiManager.server->send(403, "text/plain", "Use the signed-in Bridge firmware update page."); };
-    wifiManager.server->on("/update", HTTP_ANY, denied, [] {});
-    wifiManager.server->on("/u", HTTP_ANY, denied, [] {});
-    wifiManager.server->on("/wifi-portal.css", HTTP_GET, [] {
-      wifiManager.sendAsset("text/css; charset=utf-8", WIFI_PORTAL_CSS_GZIP, sizeof(WIFI_PORTAL_CSS_GZIP));
-    });
-    wifiManager.server->on("/wifi-portal.js", HTTP_GET, [] {
-      wifiManager.sendAsset("text/javascript; charset=utf-8", WIFI_PORTAL_JS_GZIP, sizeof(WIFI_PORTAL_JS_GZIP));
-    });
-    wifiManager.server->on("/",HTTP_GET,[] {
-      if (!wifiManager.beginCustomRoot()) return;
-      String page = kRsWifiPortalPage;
-      page.replace("%PORTAL_HEAD%",kRsWifiPortalHead);
-      page.replace("%PORTAL_LOGO%",kLhbLogoSvg);
-      String name = apName; name.replace("&","&amp;"); name.replace("<","&lt;"); name.replace(">","&gt;");
-      page.replace("%SSID%",name);
-      wifiManager.server->sendHeader("Cache-Control","no-store");
-      wifiManager.server->sendHeader("X-Frame-Options","DENY");
-      wifiManager.server->sendHeader("X-Content-Type-Options","nosniff");
-      wifiManager.server->send(200,"text/html; charset=utf-8",page);
-    });
-    portalModeToken = randomHex(16);
-    const char* portalHeaders[] = {"Origin"};
-    wifiManager.server->collectHeaders(portalHeaders,1);
-    wifiManager.server->on("/local", HTTP_GET, [] {
-      String page = kLocalWifiPage; page.replace("%PORTAL_HEAD%",kRsWifiPortalHead); page.replace("%TOKEN%",portalModeToken);
-      wifiManager.server->sendHeader("Cache-Control","no-store");
-      wifiManager.server->sendHeader("X-Frame-Options","DENY");
-      wifiManager.server->send(200,"text/html; charset=utf-8",page);
-    });
-    wifiManager.server->on("/local", HTTP_POST, [] {
-      auto& portal = *wifiManager.server;
-      const String origin = portal.header("Origin");
-      if (!portalModeToken.length() || !equalSecret(portal.arg("token"),portalModeToken) ||
-          (origin.length() && origin != "http://" + portal.hostHeader())) {
-        portal.send(403,"text/plain","Request denied"); return;
-      }
-      if (!saveNetworkMode(prefs,NetworkMode::Local)) { portal.send(500,"text/plain","Save failed"); return; }
-      portalModeToken = ""; // Consume the choice once; restart happens outside the handler.
-      portal.sendHeader("Cache-Control","no-store");
-      String page = kLocalWifiSaved; page.replace("%PORTAL_HEAD%",kRsWifiPortalHead);
-      page.replace("%PORTAL_LOGO%",kLhbLogoSvg);
-      portal.send(200,"text/html; charset=utf-8",page);
-      restartAt = millis(); restartPending = true;
-    });
-  });
-  const char* portalMenu[] = {"wifi","custom","info","exit"};
-  wifiManager.setMenu(portalMenu,4);
-  wifiManager.setCustomMenuHTML(kLocalWifiMenu);
-  wifiManager.setHostname(hostname);
-  wifiManager.setCustomHeadElement(kRsWifiPortalHead);
-  wifiManager.setConfigPortalBlocking(false);
-  wifiManager.setConnectTimeout(20);
-  wifiManager.setConfigPortalTimeout(0);
-  wifiManager.setAPCallback([](WiFiManager*) { emitWifiInfo(); });
-  wifiManager.setSaveConfigCallback([] {
-    persistWifiCredentials();
-    if (WiFi.status() == WL_CONNECTED && !saveNetworkMode(prefs,NetworkMode::Home))
-      Serial.println("WIFI_MODE_SAVE_FAILED");
-  });
-  if (wifiSetupBoot) {
-    // No Matter/BLE services have been initialized on this fresh boot.
-    WiFi.setAutoReconnect(false); manualPortal = true;
-    wifiManager.setConfigPortalTimeout(180);
-    Serial.println("Clean Wi-Fi setup: AP-only startup before Matter/BLE.");
-    wifiManager.startConfigPortal(apName.c_str(),accessKey.c_str());
-    return;
-  }
-  if (localWifiMode) {
-    WiFi.setAutoReconnect(false);
-    localApReady = WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0)) &&
-      WiFi.softAP(apName.c_str(),accessKey.c_str(),1,false,4);
-#if !defined(CONFIG_IDF_TARGET_ESP32C3)
-    if (localApReady) WiFi.softAPenableIPv6();
-#endif
-    if (localApReady) { Serial.println("Local Wi-Fi ready: http://192.168.4.1/"); emitWifiInfo(); return; }
-    Serial.println("LOCAL_WIFI_START_FAILED; opening setup recovery.");
-    localWifiMode = false; // Saved choice stays intact; the setup portal remains recovery.
-    manualPortal = true; // Saving/closing recovery must reboot out of the original AP-only mode.
-    wifiManager.startConfigPortal(apName.c_str(),accessKey.c_str());
-    return;
-  }
-  wifiManager.autoConnect(apName.c_str(), accessKey.c_str());
-  // The main loop services USB info while the setup portal waits for Wi-Fi.
+  setupWifi::begin(networkStart);
 }
 
 void loop() {
+#ifdef LH_NATIVE_IDF
+  WiFi.poll();
+#endif
   processSerial();
   const unsigned apEvent = wifiApEvent.exchange(0);
   if (apEvent) {
     Serial.printf("Wi-Fi AP event: kind=%u, joins=%u, leaves=%u, last_reason=%u\n",
       apEvent,wifiApJoins.load(),wifiApLeaves.load(),wifiApReason.load());
   }
-  wifiManager.process();
-  if (restartPending && millis() - restartAt >= 1500
-      && maintenanceRestartReady(millis(),restartAt,maintenanceWaitIdle,bleActive)
-     ) restartBridge();
-  if (otaPrepared && !otaUploading && !otaSucceeded && millis() - otaPreparedAt >= 60000) cancelOta("OTA_ABORTED");
-  if (manualPortal) {
-    if (!wifiManager.getConfigPortalActive()) {
-      if (WiFi.status() == WL_CONNECTED) persistWifiCredentials();
-      restartBridge();
-    }
-    delay(2); return;
-  }
+  if (restartPending && maintenanceRestartReady(millis(),restartAt,maintenanceWaitIdle,bleActive)) restartBridge();
+  if (otaPrepared && lh_ota_expired(otaState(), millis(), otaPreparedAt)) cancelOta("OTA_ABORTED");
   if (!servicesStarted) {
-    if (usingLocalWifi() || WiFi.status() == WL_CONNECTED) {
-      if (wifiManager.getConfigPortalActive()) wifiManager.stopConfigPortal();
-      startServices();
-    }
+    setupWifi::poll();
     delay(2); return;
   }
   server.handleClient();

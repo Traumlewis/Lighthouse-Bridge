@@ -37,7 +37,7 @@ int main() {
   DynamicJsonDocument json(8192);writeMatterRegistry(json.to<JsonObject>(),planned);
   assert(parseMatterRegistry(json.as<JsonVariantConst>(),reloaded,error));
   assert(reloaded.nextEndpoint==planned.nextEndpoint&&endpoint(reloaded,next[0])==5);
-  json["bindings"][1]["endpoint"]=json["bindings"][0]["endpoint"];
+  json["bindings"][1]["endpoint"]=json["bindings"][0]["endpoint"].as<uint32_t>();
   assert(!parseMatterRegistry(json.as<JsonVariantConst>(),reloaded,error));
   json.clear();writeMatterRegistry(json.to<JsonObject>(),planned);json["version"]="1";
   assert(!parseMatterRegistry(json.as<JsonVariantConst>(),reloaded,error));

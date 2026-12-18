@@ -1,5 +1,13 @@
 # Version history
 
+## Native ESP-IDF and Rust — LH-Bridge 0.1.129
+
+- Build all 14 profiles with ESP-IDF NimBLE and Rust request handling, configuration and BLE scheduling.
+- Rotate background reads across all 16 entries even during retries.
+- Allow more time for Local Mode dashboard transfers.
+- Preserve the existing partition layout, station identities and saved settings across OTA.
+- Versions 0.1.86 through 0.1.128 were local trials.
+
 ## Dashboard, Wi-Fi updates and mDNS — LH-Bridge 0.1.85
 
 - Reuse Bluetooth scan results between dashboard polls and clear them on logout.

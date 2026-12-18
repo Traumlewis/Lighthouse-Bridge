@@ -1,11 +1,27 @@
 #pragma once
 #include "bridge_core.h"
-#include <ArduinoJson.h>
+#include "bridge_json.h"
 #include <string>
 #include <algorithm>
 #include <cstdio>
+#include <cstddef>
 
 namespace bridge {
+#ifdef LH_RUST_CONFIG
+static_assert(sizeof(StationConfig)==76 && alignof(StationConfig)==4 &&
+              offsetof(StationConfig,id)==0 && offsetof(StationConfig,hueId)==4 &&
+              offsetof(StationConfig,bsid)==8 && offsetof(StationConfig,name)==12 &&
+              offsetof(StationConfig,mac)==53 && offsetof(StationConfig,addressType)==71 &&
+              offsetof(StationConfig,alexaCompat)==72 && offsetof(StationConfig,offState)==73 &&
+              uint8_t(Target::Sleep)==0 && uint8_t(Target::Standby)==2, "Rust Station layout");
+struct StationFields {
+  const char *name, *mac, *bsid, *off;
+  int8_t address, compat; // -1 omitted, 0/1 explicit, 2 invalid
+  bool hasBsid, hasOff;
+};
+extern "C" uint8_t lh_station_fields(StationConfig*, size_t, const uint32_t*, uint32_t,
+                                      const StationConfig*, const StationFields*);
+#endif
 // Bounded JSON storage for all 16 assignments, including legacy address_type,
 // copied names/MACs and interned field names. Independent of request body length.
 constexpr size_t kStationJsonCapacity = JSON_OBJECT_SIZE(2) + JSON_ARRAY_SIZE(kStations) +
@@ -31,7 +47,13 @@ inline bool parseStationList(JsonVariantConst input, StationConfig* out,
   if (legacy && nextId < 6) nextId = 6;
   if (!nextId) nextId = 1;
   // Reserve all retained slots before allocating new entries, regardless of input order.
+#ifdef LH_RUST_CONFIG
+  static_assert(kStations == 16 && kRetiredGroupId == 5 && kMaxStationId == 0x7fffffffU,
+                "Rust station identity limits");
+  uint16_t used = 0;
+#else
   bool used[kStations + 1]{};
+#endif
   unsigned sourcePosition = 0;
   for (JsonVariantConst item : input.as<JsonArrayConst>()) {
     ++sourcePosition;
@@ -40,8 +62,12 @@ inline bool parseStationList(JsonVariantConst input, StationConfig* out,
     const uint32_t id = legacy ? sourcePosition : item["id"].as<uint32_t>();
     const bool retain = restoring ? (legacy || item.containsKey("hue_id")) : id != 0;
     if (!retain) continue;
+#ifdef LH_RUST_CONFIG
+    if (!lh_reserve_slot(&used,id) || (!restoring && stationIndex(current,id) < 0)) { error = "CONFIG_IDS"; return false; }
+#else
     if (!id || id > kStations || used[id] || (!restoring && stationIndex(current,id) < 0)) { error = "CONFIG_IDS"; return false; }
     used[id] = true;
+#endif
   }
   uint32_t seenIds[kStations]{};
   unsigned count = 0, position = 0;
@@ -65,21 +91,52 @@ inline bool parseStationList(JsonVariantConst input, StationConfig* out,
       const int existing = stationIndex(current, inputId);
       if (existing < 0) { error = "CONFIG_IDS"; return false; }
       hueId = current[existing].hueId; // Client fields cannot replace Alexa identity.
-    } else {
+    }
+#ifdef LH_RUST_CONFIG
+    hueId = lh_station_identity(&nextId,hueId,restoring,!restoring && !inputId);
+    if (!hueId) { error = "CONFIG_IDS"; return false; }
+#else
+    else {
       if (nextId == kRetiredGroupId) ++nextId;
       if (!nextId || nextId > kMaxStationId) { error = "CONFIG_IDS"; return false; }
       hueId = nextId++;
     }
     if (!hueId || hueId == kRetiredGroupId || hueId > kMaxStationId) { error = "CONFIG_IDS"; return false; }
     if (restoring && nextId <= hueId) nextId = hueId + 1;
+#endif
     auto& value = out[count];
     const bool retain = restoring ? (legacy || item.containsKey("hue_id")) : inputId != 0;
+#ifdef LH_RUST_CONFIG
+    const uint32_t localId = retain ? inputId : lh_station_slot(&used);
+    if (!localId) { error = "CONFIG_LIMIT"; return false; }
+#else
     uint32_t localId = inputId;
     if (!retain) { for (localId = 1; localId <= kStations && used[localId]; ++localId) {} }
     if (!localId || localId > kStations) { error = "CONFIG_LIMIT"; return false; }
     used[localId] = true;
+#endif
     value.id = localId;
     value.hueId = hueId;
+#ifdef LH_RUST_CONFIG
+    const int existing = restoring ? -1 : stationIndex(current,inputId);
+    const auto address = item["address_type"];
+    const auto compat = item["alexa_compat"];
+    const StationFields fields{
+      item["name"].as<const char*>(),mac,item["bsid"].as<const char*>(),item["off_state"].as<const char*>(),
+      int8_t(!item.containsKey("address_type") ? -1 :
+             address.is<uint8_t>() && address.as<uint8_t>() <= 1 ? address.as<uint8_t>() : 2),
+      int8_t(!item.containsKey("alexa_compat") ? -1 : compat.is<bool>() ? int(compat.as<bool>()) : 2),
+      item.containsKey("bsid"),item.containsKey("off_state")
+    };
+    const auto result = lh_station_fields(out,count,seenIds,inputId,
+                                           existing < 0 ? nullptr : &current[existing],&fields);
+    if (result) {
+      static const char* const errors[] = {"CONFIG_IDS","CONFIG_MAC","CONFIG_BSID",
+                                          "CONFIG_NAME","CONFIG_PROFILE","CONFIG_OFF_STATE"};
+      error = result <= 6 ? errors[result-1] : "CONFIG_IDS";
+      return false;
+    }
+#else
     std::strcpy(value.name, item["name"].as<const char*>());
     if (*mac && !normalizeMac(mac, value.mac)) { error = "CONFIG_MAC"; return false; }
     const int existing = !restoring ? stationIndex(current,inputId) : -1;
@@ -114,6 +171,7 @@ inline bool parseStationList(JsonVariantConst input, StationConfig* out,
       if (value.bsid && value.bsid == out[j].bsid) { error = "CONFIG_BSID"; return false; }
       if (!std::strcmp(out[j].name, value.name)) { error = "CONFIG_NAME"; return false; }
     }
+#endif
     seenIds[count++] = inputId;
   }
   std::sort(out,out+count,[](const StationConfig& a,const StationConfig& b){return a.id<b.id;});

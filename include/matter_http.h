@@ -7,9 +7,15 @@
 #endif
 extern "C" int lh_rs_pump();
 
+#ifdef LH_RUST_HTTP
+#include "rs_http.h"
+class MatterWebServer : public RustHttpServer {
+#else
 class MatterWebServer : public WebServer {
+#endif
   uint32_t writeStarted = 0;
   bool writing = false;
+  bool localPage = false;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
   uint32_t pacedDmaMinimum = UINT32_MAX;
   uint32_t statusPollMs = 0;
@@ -21,6 +27,7 @@ class MatterWebServer : public WebServer {
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
     uint32_t& dmaMinimum;
 #endif
+    int lastError;
     uint32_t now() { return millis(); }
     void pause() {
       lh_rs_pump();
@@ -33,27 +40,38 @@ class MatterWebServer : public WebServer {
       if (paced) {
         const uint32_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
         if (largest < dmaMinimum) dmaMinimum = largest;
-        if (largest < 2048) return -1;
+        if (largest < 2048) { lastError = -1; return -1; }
       }
 #endif
       const int count = ::send(client.fd(),data,size,MSG_DONTWAIT);
+      lastError = count < 0 ? errno : 0;
       if (count >= 0) return count;
       return errno == EAGAIN || errno == ENOMEM || errno == ENOBUFS || errno == EINTR ? -1 : -2;
     }
   };
 protected:
+#ifndef LH_RUST_HTTP
   size_t _currentClientWrite(const char* bytes,size_t size) override {
     return writeBytes(reinterpret_cast<const uint8_t*>(bytes),size);
   }
   size_t _currentClientWrite_P(PGM_P bytes,size_t size) override { return _currentClientWrite(bytes,size); }
 public:
   explicit MatterWebServer(uint16_t port) : WebServer(port) {}
+#else
+public:
+  explicit MatterWebServer(uint16_t port) : RustHttpServer(port) {}
+#endif
   void handleClient() {
     writing = false;
+    localPage = false;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
     pacedDmaMinimum = UINT32_MAX;
 #endif
+#ifdef LH_RUST_HTTP
+    RustHttpServer::handleClient();
+#else
     WebServer::handleClient();
+#endif
   }
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
   uint32_t minimumPacedDmaBlock() const { return pacedDmaMinimum; }
@@ -64,6 +82,7 @@ public:
   }
   void endStatus() { sendingStatus = false; }
 #endif
+  void beginDashboard(bool local) { localPage = local; }
   size_t requestBodySize() const { return _clientContentLength; }
   bool receivingRawBody() const { return bool(_currentRaw); }
   void clearResponseHeaders() { _clearResponseHeaders(); }
@@ -84,11 +103,22 @@ public:
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
                         ,pacedDmaMinimum
 #endif
-    };
-    const size_t sent = bridge::writeSocketBody(transport,bytes,size,writeStarted,paced ? 768 : 256);
-    if (sent != size) _currentClient.stop();
+                        ,0};
+    bridge::WriteFailure failure;
+    const size_t sent = bridge::writeSocketBody(transport,bytes,size,writeStarted,paced ? 768 : 256,localPage,&failure);
+    if (sent != size) {
+      _currentClient.stop();
+#ifdef LH_RUST_HTTP
+      static const char* const reasons[] = {"unknown","deadline","idle","closed","socket"};
+      Serial.printf("HTTP incomplete: reason=%s last_errno=%d dma_wait=%u local_page=%u sent=%u/%u elapsed_ms=%u\n",
+                    reasons[unsigned(failure)],transport.lastError < 0 ? 0 : transport.lastError,
+                    unsigned(transport.lastError<0),unsigned(localPage),unsigned(sent),unsigned(size),
+                    unsigned(millis()-writeStarted));
+#endif
+    }
     return sent;
   }
+#ifndef LH_RUST_HTTP
   // Use the pinned WebServer's protected request arguments without copying the
   // full JSON body. The returned String owns it until zero-copy parsing ends.
   String takePlainBody() {
@@ -96,4 +126,5 @@ public:
       if (_currentArgs[i].key == "plain") return std::move(_currentArgs[i].value);
     return String();
   }
+#endif
 };

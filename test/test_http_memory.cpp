@@ -79,6 +79,31 @@ void transportChecks() {
   } slow;
   uint8_t slowPayload[200]{};
   assert(writeSocketBody(slow,slowPayload,sizeof(slowPayload),0) == 80 && slow.time == 8000);
+  bridge::WriteFailure failure{};
+  struct Pause {
+    uint32_t time=0;
+    int result=1;
+    uint32_t now() { return time; }
+    void pause() { time+=100; }
+    int tryWrite(const uint8_t*,size_t) { return time<3000 ? -1 : result; }
+  } paused;
+  assert(writeSocketBody(paused,slowPayload,1,0,256,false,&failure)==0);
+  assert(failure==bridge::WriteFailure::Idle && paused.time==2500);
+  paused.time=0;
+  assert(writeSocketBody(paused,slowPayload,1,0,256,true,&failure)==1);
+  assert(failure==bridge::WriteFailure::None && paused.time==3000);
+  paused.result=0;
+  assert(writeSocketBody(paused,slowPayload,1,0,256,true,&failure)==0);
+  assert(failure==bridge::WriteFailure::Closed && paused.time==3000);
+  paused.result=-2;
+  assert(writeSocketBody(paused,slowPayload,1,0,256,true,&failure)==0);
+  assert(failure==bridge::WriteFailure::Socket && paused.time==3000);
+  paused.result=-1;
+  assert(writeSocketBody(paused,slowPayload,1,0,256,true,&failure)==0);
+  assert(failure==bridge::WriteFailure::Idle && paused.time==8000);
+  slow.time=0;
+  assert(writeSocketBody(slow,slowPayload,sizeof(slowPayload),0,256,true,&failure)==100);
+  assert(failure==bridge::WriteFailure::Total && slow.time==10000);
   Server server;
   server.args[0].key = "plain"; server.args[0].value.assign(4096,'x');
   const char* owned = server.args[0].value.data();

@@ -1,5 +1,9 @@
 #pragma once
+#ifdef LH_NATIVE_IDF
+#include "idf_bridge.h"
+#else
 #include <Arduino.h>
+#endif
 #include <esp_system.h>
 #include <mbedtls/md.h>
 #include <mbedtls/pkcs5.h>

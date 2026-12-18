@@ -1,10 +1,10 @@
-// Real pinned vendor CSS plus firmware customization; form content is simulated.
+// Render the setup pages with the actual firmware assets and a synthetic scan.
 const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
 const {createServer}=require('node:http');
-function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(m=>JSON.parse(m[0])).join('');}
+
 (async()=>{
- const vendor=fs.readFileSync(require('node:path').join(require('node:os').homedir(),'Arduino/libraries/WiFiManager/wm_strings_en.h'),'utf8');
- const style=literals(vendor.split('const char HTTP_STYLE[]')[1].split('"</style>";')[0])+ '</style>';
+
+
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  const http=createServer();
  try {
@@ -18,7 +18,7 @@ function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(
   const context=await browser.newContext();const portal=await context.newPage(),errors=[],requests=[];
   portal.on('pageerror',e=>errors.push(e.message));
   await portal.addInitScript(()=>{const original=setTimeout;window.setTimeout=(fn,ms,...args)=>ms===5000?0:original(fn,ms,...args);});
-  const generated=fs.readFileSync('.pio/rs-matter-sketch/RsMatter/wifi_portal_gzip.h','utf8');
+  const generated=fs.readFileSync('.pio/idf-esp32/generated/wifi_portal_gzip.h','utf8');
   const assets={
    '/wifi-portal.css': ['text/css; charset=utf-8','WIFI_PORTAL_CSS_GZIP'],
    '/wifi-portal.js': ['text/javascript; charset=utf-8','WIFI_PORTAL_JS_GZIP'],
@@ -36,7 +36,8 @@ function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(
     return;
    }
    response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-   response.end(p==='/local'?confirm:p==='/saved'?saved:p==='/wifi'?'<!doctype html><html><head>'+style+rsHead+'</head><body><div class="wrap"><h1>Home Wi-Fi</h1><form><label>Wi-Fi name<input value="Example network"></label><label>Password<input type="password"></label><button>Save</button></form></div></body></html>':p==='/info'||p==='/exit'?'<p>Navigation target</p>':rsRoot);
+   const form=rsSource.match(/R"LHFORM\(([\s\S]*?)\)LHFORM"/)[1].replace('%TOKEN%','synthetic-token').replace('%NETWORKS%','<option value="Example network"></option>');
+   response.end(p==='/local'?confirm:p==='/saved'?saved:p==='/wifi'?'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">'+rsHead+'</head><body><main class="wrap">'+form+'</main></body></html>':p==='/info'||p==='/exit'?'<p>Navigation target</p>':rsRoot);
   });
   await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
   const setupURL='http://127.0.0.1:'+http.address().port;
@@ -54,6 +55,12 @@ function literals(source){return [...source.matchAll(/"(?:\\.|[^"\\])*"/g)].map(
    if(width===390||width===1280)await portal.screenshot({path:'.pio/rs-0117-portal-'+lang+'-'+(width===390?'mobile':'desktop')+'.png',fullPage:true});
    await portal.locator('form[action="/local"] button').click();assert.equal(new URL(portal.url()).pathname,'/local');assert.equal(await portal.locator('html').getAttribute('lang'),lang,'confirmation preserves selected language');assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await portal.goto(setupURL+'/saved');assert.equal(await portal.locator('html').getAttribute('lang'),lang);assert.equal(await portal.locator('#saved-open').getAttribute('href'),'http://192.168.4.1/');assert.equal(await portal.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await portal.goto(setupURL+'/wifi');
+   assert.equal(await portal.locator('h1').textContent(),lang==='de'?'Heim-WLAN':'Home Wi-Fi');
+   assert.equal(await portal.locator('form[action="/wifisave"]').getAttribute('method'),'post');
+   assert.equal(await portal.locator('input[name=token]').inputValue(),'synthetic-token');
+   assert.equal(await portal.locator('#networks option').getAttribute('value'),'Example network');
+   assert.ok(await portal.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   for(const route of ['/wifi','/info','/exit']){await portal.goto(setupURL+'/');await portal.locator('form[action="'+route+'"] button').click();assert.equal(new URL(portal.url()).pathname,route);}
   for(const path of Object.keys(assets))assert.ok(requests.some(r=>r.p===path));

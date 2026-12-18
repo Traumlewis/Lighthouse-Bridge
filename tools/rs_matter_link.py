@@ -86,15 +86,16 @@ def validate_wifi_wrapper(nm_output):
     return f'{int(matches[0][0], 16):#010x}'
 
 
-def validate_wifi_manager_portal(nm_output, family):
+def validate_setup_portal(nm_output, family, *, native=False):
     """Check the final firmware rather than trusting the library selected by Arduino."""
-    if re.search(r'\b_ZN11WiFiManager(?:12handleUpdate|14handleUpdating|16handleUpdateDone)E', nm_output):
-        raise ValueError('WiFiManager setup firmware updater is still linked')
-    for handler in ('10handleWifiEb', '14handleWifiSaveEv'):
-        if f'_ZN11WiFiManager{handler}' not in nm_output:
-            raise ValueError('Missing WiFiManager Wi-Fi setup handler')
-    # LTO can inline Update.end(); the flash-buffer writer is the relevant check.
-    writer = 'esp_ota_write' if family == 'ESP32-C3' else '_ZN11UpdateClass12_writeBufferEv'
+    if re.search(r'\b_ZN(?:11WiFiManager|9WebServer|9DNSServer)', nm_output):
+        raise ValueError('Legacy setup server still linked')
+    for symbol in ('lh_wifi_form','lh_wifi_step','lh_wifi_scan','lh_wifi_page','lh_wifi_redirect','lh_wifi_origin','lh_wifi_radio','lh_portal_dns','lh_api_route' if native else 'lh_http_route','lh_http_request'):
+        if not re.search(rf'\b[tT] {symbol}$', nm_output, re.MULTILINE):
+            raise ValueError(f'Missing setup handler {symbol}')
+    if "_ZN11UpdateClass12_writeBufferEv" in nm_output:
+        raise ValueError("Arduino Update writer is still linked")
+    writer = "esp_ota_write"
     if not re.search(rf'\b[tT] {writer}(?:\$[^\s]+|\.[^\s]+)?$', nm_output, re.MULTILINE):
         raise ValueError('Missing regular firmware OTA writer')
 

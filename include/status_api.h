@@ -1,5 +1,8 @@
 #pragma once
-#include <ArduinoJson.h>
+#ifdef LH_RUST_STATUS
+#include "rs_status.h"
+#endif
+#include "bridge_json.h"
 #include "station_config.h"
 #include <algorithm>
 #include <cstdlib>
@@ -168,38 +171,81 @@ inline void writeStatusDetails(JsonObject item, const StatusStationDetails& deta
   item["command_status"] = details.command; item["last_sent_ms"] = details.lastSentMs;
   item["observed_ms"] = details.observedMs;
 }
-// This exact serializer is used by firmware and native tests. One snapshot owns
-// all string lifetimes and the measurement/uptime pair; no lock is held for IO.
-template<class Writer> bool streamStatus(const JsonDocument& header,
-    const StatusSnapshot& view, Writer& writer, bool matter) {
-  if (!view.valid || header.overflowed()) return false;
+#ifdef LH_RUST_STATUS
+template<class Writer> bool streamRustStation(const StatusStation& station, bool details,
+                                              bool matter, Writer& writer) {
+  const auto& c = station.config;
+  RsStatusRow row{};
+  row.id = c.id; row.name = c.name; row.mac = c.mac; row.bsid = c.bsid;
+  row.addressType = c.addressType; row.compat = c.alexaCompat;
+  row.offState = targetName(c.offState);
+  row.requested = station.hasRequest ? targetName(station.requested) : nullptr;
+  row.pending = station.pending; row.busy = station.busy; row.reachable = station.reachable;
+  row.observed = station.observed; row.error = stationErrorName(station.error);
+  if (details) {
+    const auto& d = static_cast<const StatusStationDetails&>(station);
+    row.command = d.command; row.lastReadAttempt = d.lastReadAttemptMs;
+    row.requestedMs = d.requestedMs; row.lastSent = d.lastSentMs; row.observedMs = d.observedMs;
+    row.bleError = d.bleError; row.failures = d.readFailures;
+    row.reading = d.reading; row.queued = d.readQueued; row.huePending = !matter && d.huePending;
+    row.sent = d.sent; row.confirmed = d.commandConfirmed;
+  }
+  return lh_status_row(&row,&writer,rsStatusWrite<Writer>);
+}
+#endif
+
+template<class Writer> bool statusPrefix(const JsonDocument& header, Writer& writer) {
+  if (header.overflowed()) return false;
   serializeJson(header,writer);
   if (!writer.dropLast('}')) return false;
   if (header.size()) writer.text(",");
+  return true;
+}
+#ifdef LH_RUST_STATUS
+template<class Writer> bool statusPrefix(const RsStatusHeader& header, Writer& writer) {
+  return lh_status_prefix(&header,&writer,rsStatusWrite<Writer>);
+}
+#endif
+
+// Both passes use the same frozen header and snapshot, without a lock during IO.
+template<class Writer, class Header> bool streamStatus(const Header& header,
+    const StatusSnapshot& view, Writer& writer, bool matter) {
+  if (!view.valid || !statusPrefix(header,writer)) return false;
   writer.text("\"stations\":[");
+#ifndef LH_RUST_STATUS
   StaticJsonDocument<JSON_OBJECT_SIZE(33)+128> item;
+#endif
   bool first = true;
   for (unsigned i = 0; i < kStations; ++i) {
     if (!view.stations[i]) continue;
     const auto& station = *view.stations[i];
+    if (!first) writer.text(",");
+    first = false;
+#ifdef LH_RUST_STATUS
+    if (!streamRustStation(station,view.details,matter,writer)) return false;
+#else
     item.clear();
     auto row = item.to<JsonObject>();
     writeStatusStation(row,station);
     if (view.details) writeStatusDetails(row,static_cast<const StatusStationDetails&>(station),matter);
     if (item.overflowed()) return false;
-    if (!first) writer.text(",");
-    first = false;
     serializeJson(item,writer);
+#endif
   }
   writer.text("],\"discovered\":[");
   if (view.foundCount > kStations) return false;
   for (unsigned i = 0; i < view.foundCount; ++i) {
     if (i) writer.text(",");
     if (!view.found[i]) return false;
-    item.clear(); const auto& found = *view.found[i];
+    const auto& found = *view.found[i];
+#ifdef LH_RUST_STATUS
+    if (!lh_status_discovery(found.name,found.mac,found.type,found.rssi,&writer,rsStatusWrite<Writer>)) return false;
+#else
+    item.clear();
     item["name"] = found.name; item["mac"] = found.mac;
     item["address_type"] = found.type; item["rssi"] = found.rssi;
     serializeJson(item,writer);
+#endif
   }
   writer.text("]}"); return writer.flush();
 }

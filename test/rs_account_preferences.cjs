@@ -1,13 +1,13 @@
 // Exercise the real rs dashboard: account settings, mobile discovery and OFF choices.
 const {chromium}=require('playwright'),fs=require('node:fs'),zlib=require('node:zlib'),assert=require('node:assert/strict');
-const header=fs.readFileSync('.pio/rs-matter-sketch/RsMatter/web_ui_gzip.h','utf8');
+const header=fs.readFileSync('.pio/idf-esp32/generated/web_ui_gzip.h','utf8');
 const html=zlib.gunzipSync(Buffer.from(header.split('{')[1].split('}')[0].split(',').map(Number))).toString();
 (async()=>{const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});try{
 for(const lang of ['en','de']){const context=await browser.newContext({viewport:{width:390,height:1100},isMobile:true,hasTouch:true});const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 let signed=false,bootstrap=true,enabled=false,remembered=false,bootId='initial',name='',key='111111111111111111111111',password='bootstrap key',failName=false,failKey=false;const calls=[];
 const stations=[1,2].map(id=>({id,name:'Alexa name '+id,mac:'02:00:00:00:00:0'+id,configured:true,off_state:'sleep',observed:'sleep',observed_raw:0,observed_ms:89000,reachable:true,command_status:'none'}));
 let abortDiscovery=false;
-const status={scan_finished_ms:88000,version:'0.1.85',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,uptime_ms:90000,stations,discovered:[{name:'Previous result',mac:'02:00:00:00:10:03',rssi:-55}]};
+const status={scan_finished_ms:88000,version:'0.1.129',alexa_protocol:'matter',matter_ready:true,matter_paired:true,wifi_connected:true,uptime_ms:90000,stations,discovered:[{name:'Previous result',mac:'02:00:00:00:10:03',rssi:-55}]};
 await page.route('http://bridge.test/**',async route=>{const r=route.request(),url=new URL(r.url()),p=url.pathname,body=r.method()==='POST'?r.postDataJSON():null;const discovery=url.searchParams.get('discovery'),details=url.searchParams.get('details');calls.push({p,method:r.method(),body,discovery,details});if(p==='/')return route.fulfill({contentType:'text/html',body:html});
 if(p==='/api/login'&&r.method()==='GET')return route.fulfill({json:{username_enabled:!bootstrap&&enabled,password_set:!bootstrap}});
 if(p==='/api/login'){if(body.password!==password||(!bootstrap&&enabled&&body.username!==name))return route.fulfill({status:401,json:{error:'LOGIN_FAILED'}});signed=true;return route.fulfill({json:{password_required:bootstrap}});}

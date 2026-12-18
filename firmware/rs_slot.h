@@ -24,7 +24,9 @@ const esp_partition_t* verifiedSlot(SlotVersion& version) {
 }
 
 void slotStatus() {
+#ifndef LH_NATIVE_IDF
   if (!authenticated(true)) return;
+#endif
   StaticJsonDocument<160> doc;
   doc["current"] = LH_SLOT_PREFIX LH_FIRMWARE_VERSION;
   SlotVersion version;
@@ -33,12 +35,14 @@ void slotStatus() {
 }
 
 void switchSlot() {
+#ifndef LH_NATIVE_IDF
   if (!authenticated(true) || !sameOriginJson()) return;
+#endif
   if (!sameOtaOwner()) { fail(403,"LOGIN_REQUIRED"); return; }
   StaticJsonDocument<128> request;
   if (!readBody(request)) return;
-  if (otaUploading || otaCandidateReady || otaSucceeded || otaStream.started || !blePaused ||
-      bleActive || restartPending || portalRequested || matterWindowOpen || matterWindowPending) {
+  if (!lh_ota_can_switch(otaState(), otaStream.started, blePaused, bleActive, restartPending,
+                         portalRequested, matterWindowOpen || matterWindowPending)) {
     fail(409,"BLE_BUSY"); return;
   }
   SlotVersion version;

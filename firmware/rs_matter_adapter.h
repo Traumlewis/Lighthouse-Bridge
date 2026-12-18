@@ -41,7 +41,7 @@ void endCommissioningQuiet() {
 struct MatterBridgeInitializer { static bool started() { return rsStarted; } };
 bool matterBeginResources() { return true; }
 void matterEndResources() {}
-bool loadRegistry(Preferences& own) {
+bool loadRegistry(RustStore& own) {
   const String saved = own.getString("endpoints","");
   if (own.isKey("endpoints") && !saved.length()) { matterError = "MATTER_STORAGE_FAILED"; return false; }
   std::string error;
@@ -89,7 +89,7 @@ bool matterLocalBegin() {
   matterStartupPhase = "local_registry";
   matterRegistry.reset(new(std::nothrow) MatterRegistry);
   if (!matterRegistry) { matterError = "OUT_OF_MEMORY"; return false; }
-  Preferences own;
+  RustStore own;
   if (!own.begin("lhmatter",false)) { matterError = "MATTER_STORAGE_FAILED"; return false; }
   const bool valid = loadRegistry(own); own.end();
   if (!valid) return false;
@@ -101,7 +101,7 @@ bool matterBridgeBegin() {
   matterStartupPhase="rs_storage";
   matterRegistry.reset(new(std::nothrow) MatterRegistry);
   if(!matterRegistry) {matterError="OUT_OF_MEMORY";return false;}
-  Preferences own;
+  RustStore own;
   if(!own.begin("lhmatter",false)) {matterError="MATTER_STORAGE_FAILED";return false;}
   uint32_t passcode=own.getUInt("passcode",0);
   const uint16_t discriminator=own.getUShort("discriminator",esp_random()&0xfff);
@@ -130,16 +130,18 @@ bool matterBridgeBegin() {
   matterStartupPhase="rs_model";
   Serial.printf("rs-matter allocations: stack_bytes=%u task_bytes=%u loop_stack_bytes=%u free_8bit=%u largest_8bit=%u\n",
     static_cast<unsigned>(lh_rs_stack_bytes()),static_cast<unsigned>(lh_rs_task_bytes()),
+#ifdef LH_NATIVE_IDF
+    unsigned(CONFIG_ESP_MAIN_TASK_STACK_SIZE),matterDataFree(),matterDataLargest());
+#else
     static_cast<unsigned>(getArduinoLoopTaskStackSize()),matterDataFree(),matterDataLargest());
+#endif
   rsStarted=lh_rs_begin(config.get());config.reset();
   if(!rsStarted){matterError="MATTER_START_FAILED";return false;}
   const uint32_t began=millis();
   int state=0;
   while((state=lh_rs_pump())==0 && millis()-began<15000){server.handleClient();processSerial();delay(2);}
   if(state!=1 || !matterRefreshInfo()){
-#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     lh_rs_stop(); // Release UDP sockets before starting HTTP-only mDNS.
-#endif
     rsStarted=false;matterError="MATTER_START_FAILED";return false;
   }
   matterReady=true;matterError="";matterStartupPhase="ready";
@@ -181,32 +183,40 @@ void matterPrivateInfo(JsonDocument& doc, bool includeCode) {
   if (includeCode && !*matterWindowError.load() && !matterWindowPending && matterWindowOpen && matterReady && bleWorkerAvailable && manualCode.length()) doc["pairing_code"] = manualCode;
   else doc["pairing_code"] = nullptr;
 }
-void emitMatterInfo() {
-  DynamicJsonDocument doc(JSON_OBJECT_SIZE(24) + JSON_ARRAY_SIZE(kStations) +
-    kStations * (JSON_OBJECT_SIZE(6) + 41) + 256);
-  matterPrivateInfo(doc,!matterPaired.load());
-  doc["station_id"] = 0; doc["station_name"] = "";
-  doc["reachable"] = false; doc["observed_raw"] = -1;
-  auto list = doc.createNestedArray("stations");
-  if (stateMutex) {
-    Lock lock; const uint32_t now = millis(); doc["uptime_ms"] = now;
-    for (unsigned i = 0; i < kStations; ++i) {
-      if (!matterStation(configs[i])) continue;
-      auto item = list.createNestedObject();
-      item["id"] = configs[i].id; item["name"] = configs[i].name;
-      item["reachable"] = matterReachable(configs[i],states[i],now);
-      item["observed_raw"] = configs[i].bsid ? -1 : states[i].observed;
-      item["observed_ms"] = states[i].observedMs;
-      item["command_status"] = commandStatus(states[i],now);
-      if (!doc["station_id"].as<unsigned>()) {
-        doc["station_id"] = configs[i].id; doc["station_name"] = configs[i].name;
-        doc["reachable"] = item["reachable"]; doc["observed_raw"] = item["observed_raw"];
-        doc["observed_ms"] = states[i].observedMs; doc["command_status"] = item["command_status"];
-      }
+__attribute__((noinline)) void emitMatterInfo() {
+  static_assert(kStations==16 && sizeof(configs[0].name)==sizeof(SerialStation::name),"USB station limits");
+  SerialMatter data{};
+  data.bridge=kMatterBridgeName;
+  data.local=usingLocalWifi();
+  data.connected=WiFi.status()==WL_CONNECTED;
+  const bool worker=bleWorkerAvailable.load();
+  data.ready=matterReady.load() && worker;
+  data.paired=matterPaired.load();
+  data.open=matterWindowOpen.load();
+  data.pending=matterWindowPending.load();
+  data.phase=matterStartupPhase.load();
+  data.windowError=matterWindowError.load();
+  data.error=worker ? matterError.load() : bleStartupError.load();
+  data.code=manualCode.length() ? manualCode.c_str() : nullptr;
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  const uint32_t elapsed=millis()-commissioningQuietStarted;
+  if(commissioningQuiet && elapsed<kCommissioningQuietMs)data.quiet=kCommissioningQuietMs-elapsed;
+#endif
+  if(stateMutex) {
+    Lock lock;
+    data.uptime=millis();
+    for(unsigned i=0;i<kStations;++i) {
+      if(!matterStation(configs[i]))continue;
+      auto& row=data.rows[data.count++];
+      row.id=configs[i].id;
+      memcpy(row.name,configs[i].name,sizeof(row.name));
+      row.reachable=matterReachable(configs[i],states[i],data.uptime);
+      row.raw=configs[i].bsid ? -1 : states[i].observed;
+      row.ms=states[i].observedMs;
+      row.command=commandStatus(states[i],data.uptime);
     }
-  } else doc["uptime_ms"] = millis();
-  if (doc.overflowed()) return;
-  sendSerialJson("LH_MATTER_INFO ",doc);
+  } else data.uptime=millis();
+  sendSerialJson(3,&data);
 }
 
 bool matterOpenCommissioning() {
@@ -222,12 +232,6 @@ bool matterOpenCommissioning() {
 }
 void matterSetHostname(const String& value) {
   // rs-matter owns its DNS-SD responder. Never stop it through Arduino mDNS.
-#if defined(CONFIG_IDF_TARGET_ESP32C3)
-  if (usingLocalWifi() && !rsStarted) {
-    MDNS.end(); if (MDNS.begin(value.c_str())) MDNS.addService("http","tcp",80);
-    return;
-  }
-#endif
   (void)value; // The responder reloads the saved hostname on its next check.
 }
 extern "C" uint32_t lh_rs_observed(uint16_t endpoint) {
@@ -242,15 +246,11 @@ extern "C" uint32_t lh_rs_observed(uint16_t endpoint) {
 }
 void matterBridgeLoop() {
   if(!rsStarted) {
-#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     lh_rs_mdns_recovery(usingLocalWifi());
-#endif
     return;
   }
   if(lh_rs_pump()<0){
-#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     rsStarted=false;
-#endif
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
     if (commissioningQuiet) endCommissioningQuiet();
 #endif

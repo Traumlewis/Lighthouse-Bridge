@@ -8,11 +8,18 @@ inline size_t matterLabelBytes(const char* name) {
   return length;
 }
 struct MatterCommandAcceptance { unsigned station = 0; bool on = false; };
+#ifdef LH_NATIVE_IDF
+extern "C" uint32_t lh_matter_command(const StationConfig*,StationState*,const MatterRegistry*,
+                                      uint16_t,unsigned,uint32_t,bool,bool*);
+#endif
 // Caller holds the shared state lock. The result never mutates observations.
 inline MatterCommandAcceptance acceptRsMatterCommand(const StationConfig* configs, StationState* states,
     const MatterRegistry& registry, uint16_t endpoint, unsigned command, uint32_t now,
     bool ready, bool blocked) {
   MatterCommandAcceptance result;
+#ifdef LH_NATIVE_IDF
+  result.station=lh_matter_command(configs,states,&registry,endpoint,command,now,ready && !blocked,&result.on);
+#else
   if (!ready || blocked || command > 2 || !endpoint || endpoint == 0xffff) return result;
   for (unsigned i = 0; i < kStations; ++i) {
     if (!matterStation(configs[i])) continue;
@@ -24,6 +31,7 @@ inline MatterCommandAcceptance acceptRsMatterCommand(const StationConfig* config
     result.station = configs[i].id;
     break;
   }
+#endif
   return result;
 }
 }

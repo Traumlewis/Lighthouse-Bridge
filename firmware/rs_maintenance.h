@@ -45,7 +45,9 @@ struct MaintenanceFlagStorage {
 };
 void configureRsMaintenanceRoutes() {
   server.on("/api/room",HTTP_POST,[]{
+#ifndef LH_NATIVE_IDF
     if(!authenticated(true)||!sameOriginJson())return;
+#endif
     if(otaPrepared||restartPending||portalRequested){fail(409,"BLE_BUSY");return;}
     StaticJsonDocument<256> doc;
     if(!readBody(doc))return;
@@ -53,15 +55,17 @@ void configureRsMaintenanceRoutes() {
        doc["name"].as<JsonString>().size()!=std::strlen(doc["name"].as<const char*>())||!validRoomName(doc["name"])){
       fail(400,"ROOM_NAME_INVALID");return;
     }
-    const String value=doc["name"].as<String>();
+    const char* value=doc["name"];
     const bool saved = bundledSettings
-      ? saveBridgeSettings(configs,nextHueId,value.c_str(),customDeviceName.c_str(),gpioButtons)
-      : prefs.putString("room_name",value)==value.length();
+      ? saveBridgeSettings(configs,nextHueId,value,customDeviceName.c_str(),gpioButtons)
+      : prefs.putString("room_name",value)==strlen(value);
     if(!saved){fail(500,"SAVE_FAILED");return;}
     roomName=value;doc.clear();doc["saved"]=true;doc["name"]=roomName;sendJson(200,doc);
   });
   server.on("/api/maintenance",HTTP_POST,[]{
+#ifndef LH_NATIVE_IDF
     if(!authenticated(true)||!sameOriginJson())return;
+#endif
     StaticJsonDocument<256> doc;
     if(!readBody(doc))return;
     DeviceAction action=DeviceAction::Restart;

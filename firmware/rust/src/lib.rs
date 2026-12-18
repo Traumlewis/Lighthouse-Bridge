@@ -2,6 +2,29 @@
 #![no_std]
 #![feature(allocator_api)]
 extern crate alloc;
+mod runtime;
+mod store;
+mod http;
+mod api;
+mod network;
+mod wifi;
+mod wifi_scan;
+mod wifi_page;
+mod wifi_radio;
+mod portal_dns;
+mod scan;
+mod gatt;
+mod link;
+mod host;
+mod worker;
+mod buttons;
+mod config;
+mod management;
+mod commands;
+mod status;
+mod document;
+mod registry;
+mod station_state;
 mod model;
 mod platform;
 mod diagnostics;

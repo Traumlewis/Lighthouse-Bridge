@@ -5,7 +5,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from rs_matter_link import (
     CACHE_OFF_SYMBOLS, validate_cache_safe_symbols, validate_diagnostics_symbols,
-    validate_wifi_manager_portal, validate_wifi_wrapper,
+    validate_setup_portal, validate_wifi_wrapper,
 )
 
 
@@ -78,19 +78,34 @@ class WifiWrapperLinkTests(unittest.TestCase):
                 validate_wifi_wrapper(listing)
 
 
-class WiFiManagerPortalLinkTests(unittest.TestCase):
-    setup = '400e8a78 t _ZN11WiFiManager10handleWifiEb\n400e58b0 t _ZN11WiFiManager14handleWifiSaveEv\n'
+class SetupPortalLinkTests(unittest.TestCase):
+    setup = "42000000 T lh_wifi_form\n42000001 T lh_wifi_step\n42000002 T lh_http_request\n42000003 T lh_wifi_scan\n42000004 T lh_wifi_page\n42000005 T lh_wifi_redirect\n42000006 T lh_wifi_origin\n42000007 T lh_wifi_radio\n42000008 T lh_portal_dns\n42000009 T lh_http_route\n"
 
-    def test_keeps_board_specific_ota_and_wifi_setup(self):
-        validate_wifi_manager_portal(self.setup + '4203bede T esp_ota_write\n', 'ESP32-C3')
-        validate_wifi_manager_portal(self.setup + '400e0e54 t _ZN11UpdateClass12_writeBufferEv$constprop$0\n', 'ESP32')
-        validate_wifi_manager_portal(self.setup + '420014a4 t _ZN11UpdateClass12_writeBufferEv.constprop.0\n', 'ESP32-S3')
+    def test_native_dispatcher_is_required(self):
+        symbols = self.setup + "4203bede T esp_ota_write\n"
+        native = symbols.replace("lh_http_route", "lh_api_route")
+        validate_setup_portal(native, "ESP32-C3", native=True)
+        with self.assertRaisesRegex(ValueError, "lh_api_route"):
+            validate_setup_portal(symbols, "ESP32-C3", native=True)
+        with self.assertRaisesRegex(ValueError, "lh_http_route"):
+            validate_setup_portal(native, "ESP32-C3")
+
+    def test_keeps_idf_ota_and_wifi_setup(self):
+        for family in ("ESP32", "ESP32-S3", "ESP32-C3", "ESP32-C6"):
+            validate_setup_portal(self.setup + "4203bede T esp_ota_write\n", family)
+            with self.assertRaisesRegex(ValueError, "still linked"):
+                validate_setup_portal(self.setup + "400e0e54 t _ZN11UpdateClass12_writeBufferEv$constprop$0\n", family)
 
     def test_rejects_legacy_uploader_or_missing_setup_or_ota(self):
         ota = '4203bede T esp_ota_write\n'
         with self.assertRaisesRegex(ValueError, 'still linked'):
-            validate_wifi_manager_portal(self.setup + ota + '420177f4 t _ZN11WiFiManager14handleUpdatingEv', 'ESP32-C3')
-        with self.assertRaisesRegex(ValueError, 'Missing WiFiManager Wi-Fi setup handler'):
-            validate_wifi_manager_portal(ota, 'ESP32-C3')
+            validate_setup_portal(self.setup + ota + '420177f4 t _ZN11WiFiManager14handleUpdatingEv', 'ESP32-C3')
+        with self.assertRaisesRegex(ValueError, 'Missing setup handler'):
+            validate_setup_portal(ota, 'ESP32-C3')
+        with self.assertRaisesRegex(ValueError, 'still linked'):
+            validate_setup_portal(self.setup + ota + '420177f4 t _ZN9DNSServer5startEv', 'ESP32-C3')
+        for symbol in ('lh_portal_dns', 'lh_wifi_radio', 'lh_http_route', 'lh_wifi_origin'):
+            with self.assertRaisesRegex(ValueError, 'Missing setup handler ' + symbol):
+                validate_setup_portal(self.setup.replace(symbol, 'absent') + ota, 'ESP32-C3')
         with self.assertRaisesRegex(ValueError, 'Missing regular firmware OTA writer'):
-            validate_wifi_manager_portal(self.setup, 'ESP32-C3')
+            validate_setup_portal(self.setup, 'ESP32-C3')

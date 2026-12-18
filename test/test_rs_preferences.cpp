@@ -24,7 +24,7 @@ int main(){
  assert(!doc.overflowed());assert(parseStationList(array,configs,nullptr,counter,false,false,error));
  for(unsigned i=0;i<kStations;++i)assert(offTarget(configs[i])==(i%2?Target::Standby:Target::Sleep));
  TextSink sink;StatusWriter<TextSink> writer(sink);assert(streamConfiguration(writer,configs,counter));
- doc.clear();assert(!deserializeJson(doc,sink.text));assert(parseStationList(doc["stations"],next,nullptr,counter,true,false,error));
+ doc.clear();assert(!deserializeJson(doc,sink.text.c_str()));assert(parseStationList(doc["stations"],next,nullptr,counter,true,false,error));
  for(unsigned i=0;i<kStations;++i){assert(next[i].offState==configs[i].offState&&next[i].hueId==configs[i].hueId);doc["stations"][i].remove("off_state");}
  assert(parseStationList(doc["stations"],next,configs,counter,false,false,error));assert(next[1].offState==Target::Standby);
  assert(parseStationList(doc["stations"],next,nullptr,counter,true,false,error));for(const auto& c:next)assert(c.offState==Target::Sleep);

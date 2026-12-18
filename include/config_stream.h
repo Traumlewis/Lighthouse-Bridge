@@ -10,6 +10,25 @@ struct CountSink {
   size_t size = 0;
   size_t write(const uint8_t*,size_t count) { size += count; return count; }
 };
+#ifdef LH_RUST_CONFIG
+extern "C" bool lh_configuration(void*, bool (*)(void*,const uint8_t*,size_t),
+                                  const StationConfig*,uint32_t,bool,bool);
+template<class Writer> bool writeStations(Writer& writer, const StationConfig* configs,
+                                          uint32_t nextId, bool storage, bool bundled) {
+  return lh_configuration(&writer, [](void* ctx,const uint8_t* data,size_t n) {
+    return static_cast<Writer*>(ctx)->write(data,n) == n;
+  }, configs,nextId,storage,bundled) && writer.flush();
+}
+template<class Writer> bool streamStationRecord(Writer& writer, const JsonDocument& header,
+                                               const StationConfig* configs, bool storage) {
+  serializeJson(header,writer);
+  return writer.dropLast('}') && writeStations(writer,configs,0,storage,true);
+}
+template<class Writer> bool streamConfiguration(Writer& writer, const StationConfig* configs,
+                                               uint32_t nextId, bool response = false) {
+  return writeStations(writer,configs,nextId,!response,false);
+}
+#else
 template<class Writer> bool streamStationRecord(Writer& writer, const JsonDocument& header,
                                                const StationConfig* configs, bool storage) {
   serializeJson(header,writer);
@@ -33,6 +52,7 @@ template<class Writer> bool streamConfiguration(Writer& writer, const StationCon
   else header["next_id"] = nextId;
   return streamStationRecord(writer,header,configs,!response);
 }
+#endif
 template<class Writer> bool streamRegistry(Writer& writer, const MatterRegistry& registry) {
   StaticJsonDocument<JSON_OBJECT_SIZE(2)> header;
   header["version"] = 1; header["next_endpoint"] = registry.nextEndpoint;

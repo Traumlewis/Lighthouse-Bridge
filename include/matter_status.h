@@ -5,12 +5,20 @@
 __attribute__((noinline))
 #endif
 void matterStatusRoute() {
+#ifndef LH_NATIVE_IDF
   if (!authenticated()) return;
-  const bool includeDiscovery = server.arg("discovery") != "0";
-  const bool details = server.arg("details") != "0";
+#endif
+  const auto options = lh_status_options(server.arg("discovery").c_str(),server.arg("details").c_str(),
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+                                         server.arg("memory").c_str());
+#else
+                                         nullptr);
+#endif
+  const bool includeDiscovery = options.discovery, details = options.details;
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
   StatusStationBuffer storage[kStations];
-  static_assert(sizeof(storage) <= 1920, "Bound C3 status stack usage");
+  // Native 64-bit tests have wider command pointers and alignment.
+  static_assert(sizeof(storage) <= (sizeof(void*) == 8 ? 2048 : 1920), "Bound C3 status stack usage");
   StatusSnapshot view(storage);
 #else
   StatusSnapshot view;
@@ -27,39 +35,49 @@ void matterStatusRoute() {
                   matterDataFree(),matterDataLargest());
     fail(503,"OUT_OF_MEMORY"); return;
   }
+  RsStatusHeader header{};
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
-  StaticJsonDocument<JSON_OBJECT_SIZE(33)+256> header;
-  if (server.arg("memory") == "1") {
-    header["alloc_failures"] = lh_rs_allocation_failures();
-    header["alloc_2312"] = lh_rs_failures_2312();
-    header["alloc_dma"] = lh_rs_failures_dma();
-    header["alloc_during_http"] = failuresDuringHttp;
-    header["ble_memory_refusals"] = bleMemoryRefusals.load(std::memory_order_relaxed);
-    header["dma_largest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-    header["dma_free"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-    header["loop_stack_min"] = uxTaskGetStackHighWaterMark(nullptr);
-    const uint32_t worker = bleStackFreeMin.load(std::memory_order_relaxed);
-    if (worker != UINT32_MAX) header["ble_stack_min"] = worker;
+  RsStatusMemory memory;
+  if (options.memory) {
+    memory.failures = lh_rs_allocation_failures();
+    memory.wifiFailures = lh_rs_failures_2312();
+    memory.dmaFailures = lh_rs_failures_dma();
+    memory.duringHttp = failuresDuringHttp;
+    memory.bleRefusals = bleMemoryRefusals.load(std::memory_order_relaxed);
+    memory.dmaLargest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    memory.dmaFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    memory.loopMin = uxTaskGetStackHighWaterMark(nullptr);
+    memory.workerMin = bleStackFreeMin.load(std::memory_order_relaxed);
+    header.memory = &memory;
   }
-#else
-  StaticJsonDocument<JSON_OBJECT_SIZE(24)+256> header;
 #endif
-  header["version"] = LH_FIRMWARE_VERSION; header["alexa_protocol"] = "matter";
-  header["matter_ready"] = matterReady.load() && bleWorkerAvailable.load(); header["matter_paired"] = matterPaired.load();
-  header["matter_error"] = matterError.load(); header["poll_interval_ms"] = 15000;
-  header["max_stations"] = kStations;
-  header["ble_worker_available"] = bleWorkerAvailable.load(); header["ble_startup_error"] = bleStartupError.load();
-  header["ota_supported"] = esp_ota_get_next_update_partition(nullptr) != nullptr;
-  header["ota_product"] = kOtaProduct; header["setup_ssid"] = apName;
-  header["maintenance"] = view.maintenance; header["ip"] = bridgeAddress().toString();
-  header["network_mode"] = usingLocalWifi() ? "local" : "home";
-  header["hostname"] = hostname; header["wifi_connected"] = WiFi.status() == WL_CONNECTED;
-  header["alexa_started"] = matterReady.load() && bleWorkerAvailable.load(); header["free_heap"] = ESP.getFreeHeap();
-  header["largest_free_block"] = ESP.getMaxAllocHeap(); header["min_free_heap"] = ESP.getMinFreeHeap();
-  header["free_data_heap"] = matterDataFree(); header["largest_data_block"] = matterDataLargest();
-  header["uptime_ms"] = view.now; header["scanning"] = view.scanning;
-  header["scan_finished_ms"] = view.scanFinishedMs; header["scan_truncated"] = view.foundTruncated;
-  if (header.overflowed()) { fail(503,"OUT_OF_MEMORY"); return; }
+  // Keep the IP string alive through both passes. Names are owned by the
+  // foreground task and cannot change until the request finishes.
+  const String ip = bridgeAddress().toString();
+  header.version = LH_FIRMWARE_VERSION;
+  header.matterReady = matterReady.load();
+  header.paired = matterPaired.load();
+  header.matterError = matterError.load();
+  header.maxStations = kStations;
+  header.worker = bleWorkerAvailable.load();
+  header.bleError = bleStartupError.load();
+  header.ota = esp_ota_get_next_update_partition(nullptr) != nullptr;
+  header.product = kOtaProduct;
+  header.ssid = apName.c_str();
+  header.maintenance = view.maintenance;
+  header.ip = ip.c_str();
+  header.local = usingLocalWifi();
+  header.hostname = hostname.c_str();
+  header.connected = WiFi.status() == WL_CONNECTED;
+  header.freeHeap = ESP.getFreeHeap();
+  header.largestHeap = ESP.getMaxAllocHeap();
+  header.minHeap = ESP.getMinFreeHeap();
+  header.freeData = matterDataFree();
+  header.largestData = matterDataLargest();
+  header.uptime = view.now;
+  header.scanning = view.scanning;
+  header.scanFinished = view.scanFinishedMs;
+  header.truncated = view.foundTruncated;
   CountSink count; JsonStreamWriter counter(count);
   if (!streamStatus(header,view,counter,true)) { view.clear(); fail(503,"OUT_OF_MEMORY"); return; }
 #if defined(CONFIG_IDF_TARGET_ESP32C3)

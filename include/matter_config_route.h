@@ -2,7 +2,9 @@
 static_assert(kConfigRequestCapacity + sizeof(StationConfig)*kStations <= 4096,
               "Bound the Matter save parser/config workspace on the existing HTTP stack");
 void matterSaveConfiguration() {
+#ifndef LH_NATIVE_IDF
   if (!mutationAllowed()) return;
+#endif
   if (blePaused || otaPrepared) { fail(409,"BLE_BUSY"); return; }
   StationConfig next[kStations];
   uint32_t counter = nextHueId;
@@ -13,7 +15,7 @@ void matterSaveConfiguration() {
     StaticJsonDocument<kConfigRequestCapacity> doc;
     if (body.length() > 8192) { error = "REQUEST_TOO_LARGE"; status = 413; }
     else {
-      const auto parsed = deserializeJson(doc,body.begin()); // Mutable, owned, zero-copy input.
+      const auto parsed = deserializeJson(doc,body.begin(),body.length()); // Mutable, owned, zero-copy input.
       if (parsed == DeserializationError::NoMemory) { error = "OUT_OF_MEMORY"; status = 503; }
       else if (parsed) error = "JSON_INVALID";
       else parseStationList(doc["stations"],next,configs,counter,false,false,error);

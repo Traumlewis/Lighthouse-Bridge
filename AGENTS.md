@@ -4,6 +4,20 @@ Read this file before edits. Update it in the same change when requirements,
 hardware, architecture, auth, flashing, workflows or verification status
 change. Keep current facts. User instructions win.
 
+## Current release
+
+- LH-Bridge 0.1.129 uses the native ESP-IDF 5.5.5 build for all 14
+  WebFlasher profiles. This supersedes earlier Arduino release instructions.
+  Use tools/build_native_idf.py --release with the pinned IDF and Rust
+  toolchains. Keep separate build directories per chip and PSRAM mode.
+  The Arduino implementation remains a test reference. Keep diagnostic
+  images and device credentials out of release assets.
+- Approved C3 SuperMini testing confirmed Identify completion, On and
+  Sleep for station 1 and two uploads accepted by the new receiver.
+  After the pending-image restart test 0.1.129 was available again.
+  USB did not capture the probe marker. The standard image was restored
+  and both slots now hold 0.1.129. Remote Mode was excluded.
+
 ## Scope and device authorization
 
 - Work on `main` in `Traumlewis/Lighthouse-Bridge`. The owner authorized the
@@ -268,6 +282,322 @@ change. Keep current facts. User instructions win.
   C6, including Wi-Fi reconnect, existing web credentials and remembered
   login, and control from the existing Matter pairing. Rebuild the C3
   for flash-size regression checks.
+  The local first Rust migration trial enables LH_RUST_CONFIG in the
+  Arduino sketch. Keep the native C++ validators as the comparison
+  baseline. Run bash test/check_rs_config.sh for byte-level comparison
+  and integration through the C ABI. Do not treat the trial as hardware
+  verified. The C6 OTA and persistence checks above remain open.
+  Owner-approved isolated 0.1.86 C3 SuperMini WLAN OTA from 0.1.84
+  succeeded in 31.8 s. The previous slot retained 0.1.84. Password
+  login, dashboard bytes and the configuration digest matched. At
+  9.8 s uptime four stations were reachable among 16 entries and
+  Matter reported ready and paired. No controller commands were tested.
+  The local second Rust trial enables LH_RUST_STATUS for station and
+  discovery JSON rows. Keep status capture, header, two-pass length
+  calculation, transport pacing and BLE/Matter state ownership in C++.
+  The synchronous ABI borrows frozen strings and a bounded sink only.
+  Run bash test/check_rs_config.sh for reference comparisons. The
+  owner-approved 0.1.87 C3 SuperMini WLAN OTA succeeded in 31.5 s.
+  The 13-request hardware check passed with 8,548 bytes minimum loop
+  stack reserve. Different uptimes limit comparison with 0.1.86. See
+  docs/VALIDATION.md. C6 hardware verification remains open.
+  The local GET /api/status trial moves query option interpretation
+  and top-level JSON fields to Rust. Preserve authentication before query
+  handling, omit memory counters outside C3, and keep both passes on one
+  frozen snapshot. HTTP routing, headers and socket ownership stay in C++.
+  Host route comparisons and C3/C6 packages passed. Owner-approved
+  0.1.88 C3 SuperMini WLAN OTA succeeded in 34 s, retaining 0.1.87.
+  Login, dashboard, configuration digest, station keys and Matter
+  status passed. See docs/VALIDATION.md for latency and stack measurements.
+  The new status handler remains untested on C6 hardware.
+  The owner-approved isolated C3 SuperMini 0.1.89 diagnostic OTA
+  retained 0.1.88. All 43 status reads passed. In four long stalls
+  before chunk nine, the DMA guard deferred sending 23 times each.
+  See docs/VALIDATION.md. Keep the 2,048-byte guard and exclude the
+  isolated timing probes from release builds. The 0.1.90 early wait
+  experiment worsened latency and is excluded. The approved slot switch
+  restored 0.1.89 with 0.1.90 inactive. One truncated status response
+  was followed by three successful reads. HTTP reliability remains open.
+  The isolated 0.1.91 trial uses Rust to plan power, scan and refresh
+  requests. Keep authorization, locks and BLE queue ownership in C++.
+  Native comparisons, eight Rust tests and C3/C6 SuperMini packages passed.
+  Owner-approved C3 SuperMini WLAN OTA retained 0.1.89. Login, dashboard,
+  configuration, paired Matter status, invalid command rejection, refresh
+  acceptance and discovery passed. No physical switching or C6 hardware
+  test was performed. See docs/VALIDATION.md.
+  The isolated 0.1.92 trial serializes common errors and simple HTTP 202
+  acknowledgments in Rust. Keep HTTP headers and transport in C++.
+  Native comparisons, eight Rust tests and both SuperMini packages passed.
+  Approved C3 OTA retained 0.1.91. Both invalid power responses and the
+  refresh acknowledgment matched. C6 hardware verification remains open.
+  The isolated 0.1.93 trial borrows flat /api/power JSON in Rust after
+  authorization. Keep the 8192-byte limit and the non-inlined ArduinoJson
+  compatibility decoder for escaped values and extended bodies. Native
+  comparisons, eight Rust tests and both SuperMini packages passed.
+  Approved C3 OTA retained 0.1.92. Login, configuration, dashboard,
+  paired Matter status and two invalid power requests passed.
+  Physical switching and C6 hardware verification remain open.
+  The isolated 0.1.94 parser trial checks string boundaries directly
+  and reuses the String decoder. Native tests, eight Rust tests and C3/C6
+  packages passed. The approved C3 OTA succeeded on retry and retained
+  0.1.93. See docs/VALIDATION.md. C6 hardware remains untested for this trial.
+  The isolated 0.1.95 trial moves station slot reservation, allocation
+  and persistent ID counter rules into Rust. Keep the 16-slot mask and
+  retired group ID in sync with bridge_core.h. Both SuperMini packages
+  passed. The approved C3 OTA succeeded on retry, retaining 0.1.94 and
+  the 16 assignments. Live edits and C6 hardware remain untested.
+  The isolated 0.1.96 trial moves station field resolution and duplicate
+  checks into Rust. Keep StationConfig offsets checked against Station and
+  run bash test/check_rs_config.sh for native comparisons. Both packages
+  passed. The approved C3 OTA retained 0.1.95 and all assignments. No
+  live edits or C6 hardware validation. See docs/VALIDATION.md.
+  The isolated 0.1.97 trial streams station records, save replies and
+  backup station arrays through Rust. Preserve the two-pass writer and
+  C++ NVS commit path. Both packages and 68 byte comparisons passed.
+  Approved C3 OTA and one unchanged 16-station save retained the exported
+  configuration and paired Matter status across both restarts.
+  The isolated 0.1.98 trial uses Rust for GPIO binding validation,
+  debounce and remote gestures. Keep board pin policies and hardware
+  I/O in C++. Eleven host variants and both SuperMini packages passed.
+  Approved C3 OTA retained 0.1.97 and the complete exported settings.
+  Physical button, deep sleep and C6 hardware checks remain open.
+  The isolated 0.1.99 trial covers backup serialization and ID matching,
+  login and network decisions, OTA validation, HTTP writes and BLE command
+  handling. Keep Arduino hardware adapters and the two OTA slots. See
+  docs/VALIDATION.md for the remaining dependencies. Classic ESP32 and
+  C3/S3/C6 SuperMini packages passed local verification. Approved C3 OTA
+  retained 0.1.98. Login, export, backup dry run and Matter status passed.
+  In the isolated 0.1.100 trial use RustStore for typed NVS access
+  in place of Preferences, preserving namespace, key and type. Keep
+  the dedicated reset, configuration and Matter blob operations.
+  Use esp_ota_write with sequential erase for every dashboard profile.
+  Reject a linked Arduino Update writer. LH_RUST_HTTP uses Rust for
+  HTTP request framing and streaming with a NetworkServer adapter,
+  explicit routes and one request per connection. WiFiManager still
+  uses WebServer for setup. Run bash test/check_rs_config.sh for
+  storage, framing and socket regressions. See docs/VALIDATION.md.
+  Four local profiles passed packaging and replay. The approved C3
+  SuperMini OTA succeeded on retry and retained 0.1.99. A single
+  unchanged save of 16 assignments restarted the bridge as expected.
+  Login, dashboard, export and Matter status passed after both boots.
+  The authorized 0.1.101 WLAN OTA through the 0.1.100 Rust receiver
+  took 42.1 seconds. Both application packages used 1,906,944 bytes
+  on C3 SuperMini. Login, dashboard, full export, backup validation,
+  16 assignments, four reachable stations and paired Matter passed.
+  Trial 0.1.102 removes WiFiManager and Arduino WebServer from the
+  firmware build. Rust controls Wi-Fi startup decisions and form
+  validation. Keep radio, DNS and flash access in the hardware adapter.
+  Setup and dashboard routes must remain mutually exclusive. Preserve
+  local confirmation, the 180-second manual setup timeout and indefinite
+  initial setup. Reject linked legacy servers and require the Rust
+  handlers and ESP-IDF OTA writer. The approved 0.1.102 C3 SuperMini
+  OTA retained 0.1.101. Home Wi-Fi, login, dashboard, unchanged settings,
+  four reachable stations and paired Matter passed. After the owner
+  selected Local Mode, C3 USB diagnostics confirmed AP-only operation,
+  16 entries, four reachable stations and paused Matter. Local HTTP
+  showed an incomplete dashboard write with 49,140 bytes minimum
+  largest DMA block and no allocation failures, then a complete
+  30,509-byte write in 502 ms and successful compact status. The
+  disconnect cause, failed joins and C6 checks remain open. Subsequent
+  USB diagnostics confirmed home Wi-Fi and paired Matter on 0.1.102.
+  The isolated 0.1.103 trial gives only the Local Mode dashboard GET
+  5 seconds without progress and 10 seconds total. Keep 2.5/8 seconds
+  for other responses. Log incomplete socket writes with reason,
+  last errno, DMA guard, byte counts and elapsed time. The approved
+  C3 SuperMini WLAN OTA retained 0.1.102. Five home-network reloads
+  passed with 16 entries, four reachable and paired Matter. The
+  owner confirmed that the Local Mode dashboard, Wi-Fi scan and
+  reconnection worked on C3 SuperMini 0.1.103 on retest.
+  Trial 0.1.104 uses LH_RUST_SCAN for allocation-free discovery and
+  retry report handling. The worker retains the GAP operation and
+  callback lifetime. Keep NimBLE-Arduino as the single host until
+  client, GATT and host initialization can switch together. The
+  stock classic ESP32 SDK selects Bluedroid. Run the native and Rust
+  scan comparisons in test/check_rs_config.sh.
+  The approved 0.1.104 C3 SuperMini WLAN OTA retained 0.1.103.
+  Active scans before and after found the same four assigned devices.
+  No switching or forced retry test was performed.
+  In the isolated 0.1.105 trial Rust sequences read-only connections,
+  power reads and device information queries. Keep NimBLE-Arduino as
+  the synchronous client and GATT adapter. The last attribute is borrowed
+  only until the next read. Writes, Identify and post-write reads retain
+  their existing path. Approved C3 SuperMini OTA retained 0.1.104.
+  Station 1 returned all eight information fields unchanged. Four
+  stations were reachable and Matter remained paired. See docs/VALIDATION.md.
+  In the isolated 0.1.106 trial Rust also controls power writes,
+  Identify, response preference and readback timing. Keep the NimBLE
+  adapter synchronous and retain the selected characteristic through
+  readback. A failed read after a successful power write is reported
+  as ReadFailed with the write accepted. Keep worker retry policy and
+  client cleanup in C++. Approved C3 SuperMini OTA retained 0.1.105.
+  Station 1 completed Identify without a reported error and confirmed
+  On and Sleep via the dashboard API. See docs/VALIDATION.md.
+  In the isolated 0.1.107 trial Rust selects the next BLE job, ranks
+  station reads and writes, rechecks pending commands after recovery
+  scans and calculates retry delays. Borrow one row at a time under the
+  existing worker lock. Keep generation checks, queue mutation, C3
+  memory deferral, radio I/O and FreeRTOS waits in C++. Retain the C++
+  selection helpers as the differential oracle in test/test_rs_worker.cpp.
+  Run bash test/check_rs_config.sh for the 50,000 queue comparisons.
+  Approved C3 OTA retained 0.1.106. All four real stations refreshed.
+  On 0.1.107 the last three test slots eventually recorded failures
+  at 302–308 seconds uptime. In trial 0.1.108 use a separate cursor for
+  ordinary reads. Priority refreshes, confirmations and recovery probes
+  must not consume this rotation. Approved C3 SuperMini OTA retained
+  0.1.107. All 16 entries completed within 80.4 seconds of the refresh
+  baseline, including the twelve absent peers. See docs/VALIDATION.md.
+  In isolated trial 0.1.109 use direct NimBLE C GATT discovery, reads
+  and writes. Keep NimBLE-Arduino 2.5.2 as the only host, connection
+  owner and security adapter. One BLE worker owns the single active
+  transaction. Late callbacks must never access expired stack frames.
+  Run test/check_rs_config.sh for mock GATT tests. Approved C3
+  SuperMini OTA retained 0.1.108. Station 1 information matched and
+  four stations were reachable. Station 1 completed Identify and
+  confirmed On and Sleep over direct GATT. See docs/VALIDATION.md.
+  In isolated trial 0.1.110 use Rust for connection address, timeout,
+  establishment guard and retry policy, GATT service selection, read
+  fallback, response and security retries. Keep SDK event structures,
+  mbuf handling and host synchronization in C++ with one link at a time.
+  The selected build still needs NimBLE-Arduino for its host and lifecycle.
+  SDK-only comparison binaries are local experiments, not OTA candidates.
+  The approved C3 SuperMini WLAN OTA retained 0.1.109. Station 1 returned
+  identical information and confirmed On then Sleep. See docs/VALIDATION.md.
+  In local 0.1.116 Rust waits for encryption and disconnect completion.
+  Keep callback-visible state in the SDK adapter. The Arduino build's
+  optional --sdk-ble trial uses ESP-IDF NimBLE on C3, S3 and C6. Preserve
+  the default release host until hardware verification is complete.
+  Use tools/build_native_idf.py for isolated native OTA packages for all
+  14 profiles with the pinned IDF. Preserve variant
+  GPIO policies, XIAO C6 antenna selection and XIAO S3 octal PSRAM with
+  an 8 MiB image header. Keep rollback enabled and confirm pending images
+  only after the portal or dashboard listener starts. Use buffered USB
+  Serial/JTAG where supported and delimit responses after partial logs.
+  No Arduino core or NimBLE-Arduino is linked in this path. Preserve the
+  one-link central/observer host, NVS and both OTA slots. See
+  docs/VALIDATION.md for checks. Approved native C3 SuperMini WLAN OTA
+  retained 0.1.115. Login, export, dashboard, four reachable stations
+  and paired Matter passed. The owner confirmed Alexa switching on
+  the C3 SuperMini after OTA. USB LH_INFO failed on 0.1.117.
+  Native 0.1.118 restored USB replies but did not offer 0.1.117 for
+  rollback. Native 0.1.119 offered 0.1.118 and passed the C3 WLAN,
+  dashboard, BLE scan, station info and configuration checks. Keep
+  native trials separate from the published WebFlasher.
+  Approved C3 SuperMini OTA to 0.1.120 retained 0.1.119. Login, export,
+  12 dashboard reads, BLE discovery, station 1 info, paired Matter and
+  USB query retries passed. An incomplete startup record was discarded.
+  No forced rollback or power commands. All 14 native 0.1.120 packages
+  passed local OTA replay and slot checks. See docs/VALIDATION.md.
+  Approved manual C3 SuperMini slot switches 0.1.120 to 0.1.119 and back
+  passed both reboot checks. Automatic rollback remains untested.
+  In native 0.1.129 Rust handles individual and group write retries,
+  scan publication, Identify results, worker admission and exit timing.
+  Keep radio, mutex, task and flash operations in the adapter. Both
+  upload transports use lh_upload_event. Require a second owner check
+  before selecting the new boot image. See docs/VALIDATION.md.
+  All 14 packages passed local checks. Approved C3 SuperMini WLAN
+  OTA retained 0.1.128. Configuration, paired Matter, all 16 read
+  attempts, discovery and station 1 information passed. Verify the
+  new receiver on the next authorized OTA. No live writes to stations.
+  In native 0.1.128 Rust takes BLE jobs, checks read resumption,
+  handles read completion and retry timing, and decides whether a
+  successful V1 write needs another attempt. Keep the 12-byte WorkerJob
+  and StationReadRetry layouts aligned. Borrow state only under the
+  worker lock. Radio calls, logging and task delays remain in C++.
+  Compare against the Arduino reference via test/check_rs_config.sh.
+  All 14 native packages passed replay and slot checks. Approved
+  C3 SuperMini WLAN OTA retained 0.1.127. All 16 entries recorded
+  attempts within 77.829 seconds of the baseline. Four stations were
+  reachable and Matter stayed paired. No switching. See docs/VALIDATION.md.
+  In native 0.1.127 Rust binds the 35 operational and nine portal
+  routes, selects access policy, formats HTTP response headers and
+  manages station connectivity, retries and network changes. Keep
+  OTA streaming authorization and final owner checks in the adapter.
+  Match each Rust route with one handler before the listener starts.
+  Preserve the distinct Arduino dispatcher guard. Test both via
+  bash test/check_rs_config.sh. All 14 profiles passed local checks.
+  Approved C3 SuperMini OTA retained 0.1.126. Home Wi-Fi, authenticated
+  and public HTTP checks, dashboard, unchanged settings, backup dry
+  run and paired Matter passed. Live network loss and setup mode remain
+  untested on this build. See docs/VALIDATION.md.
+  In native 0.1.126 Rust owns station request and result transitions,
+  group scheduling, Matter command dispatch, reachability, endpoint
+  allocation and JSON parsing and serialization. Keep the 52-byte
+  StationState ABI, the fixed document pools and mutable input lifetime.
+  Hardware, locks and storage commits remain in the ESP-IDF adapters.
+  Keep ArduinoJson 6.21.5 only for the Arduino build and reference tests.
+  Run bash test/check_rs_config.sh for both paths. The native package
+  checks require the Rust symbols and reject ArduinoJson. All 14
+  packages passed local verification. Approved C3 SuperMini WLAN OTA
+  retained 0.1.125. Login, dashboard, unchanged settings, backup dry
+  run, four reachable stations and paired Matter passed. Physical
+  switching and forced rollback remain untested on this build.
+  See docs/VALIDATION.md for build and hardware status.
+  Local native 0.1.125 moves backup label validation and MAC/BSID
+  resolution for local station IDs to Rust. Preserve JSON type checks,
+  ignore imported IDs and keep the dry run free of NVS writes. Approved
+  C3 SuperMini WLAN OTA from 0.1.124 passed login, dashboard, backup
+  dry run, unchanged export and paired Matter. C6 checks remain local.
+  Local native 0.1.124 uses Rust for four-slot session replacement,
+  freshness selection and username/remember preference validation.
+  Keep secret comparisons, password hashes, cookies and storage in the
+  adapter. Both SuperMini packages passed local checks. Approved C3
+  WLAN OTA retained 0.1.121. Login, two-session logout isolation,
+  dashboard, configuration and paired Matter passed. The new receiver
+  accepted 0.1.125 on the C3. C6 hardware checks remain open.
+  Local native 0.1.123 moves OTA readiness, cancellation, reservation
+  expiry and slot switch eligibility to Rust. Preserve owner checks in
+  the HTTP adapter. Both SuperMini builds and 2,048 state combinations
+  passed locally. C3 stays on 0.1.121. Defer forced rollback testing.
+  Native trial 0.1.122 checks OTA chunk bounds and streaming product
+  matches in Rust. Keep SHA-256, writes and commit in the adapter.
+  C3 and C6 SuperMini packages passed local replay. No device change.
+  Native trial 0.1.121 scans slot chunks in Rust. Keep ESP-IDF verification,
+  bounded reads and slot switching in the adapter. Run both readers in
+  test/check_rs_config.sh. C3 and C6 SuperMini local packages passed.
+  Approved C3 OTA and manual switch to 0.1.120 and back to 0.1.121
+  passed login, configuration, dashboard and paired Matter checks.
+  C6 hardware validation remains open.
+  In isolated trial 0.1.115 Rust validates bundled labels and auth
+  record lengths, derives default device names, interprets maintenance
+  actions and sequences boot reset operations. Keep the durable reset
+  request and NVS access in the adapter. Test erasure with fake storage.
+  Rust handles USB line framing and all three JSON responses. Copy a
+  bounded station snapshot under the lock and release it before serial
+  output. Never expose a code on an already paired USB response. Keep
+  HTTP Origin and OTA Origin checks aligned. Run bash test/check_rs_config.sh.
+  Approved C3 SuperMini OTA retained 0.1.114. Login, dashboard, 16
+  assignments, four reachable stations and paired Matter passed. USB
+  returned valid device, Wi-Fi and Matter responses. See docs/VALIDATION.md.
+  In isolated trial 0.1.114 Rust builds wildcard setup DNS replies,
+  sequences Wi-Fi operations, validates the portal Origin and selects
+  exact HTTP method/path matches. Keep AsyncUDP on setup port 53 only,
+  separate from Matter mDNS. The adapter owns radio calls and dispatches
+  handlers after Rust returns. The ELF check rejects legacy DNSServer.
+  Run bash test/check_rs_config.sh for DNS, radio, HTTP and portal checks.
+  Approved C3 SuperMini home WLAN OTA retained 0.1.113. Login,
+  dashboard, all assignments, four reachable stations and paired Matter
+  passed. The new setup DNS still needs physical portal verification.
+  In isolated trial 0.1.113 Rust renders setup HTML and decides whether
+  the root request needs a redirect. Keep static templates and HTTP
+  delivery in the adapter. Measure the manual page before reading scan
+  results. Never repeat the scan on fallback. Run bash test/check_rs_config.sh
+  for template, redirect and bounded output comparisons.
+  Approved C3 SuperMini WLAN OTA retained 0.1.111. Login, dashboard,
+  16 assignments, four reachable stations and paired Matter passed.
+  Home mode stayed active. Physical setup portal checks remain open.
+  In local trial 0.1.112 Rust selects Wi-Fi scan actions and escapes
+  up to 24 SSIDs directly into the setup form. Keep radio calls in C++,
+  avoid duplicate scans while running and retain manual entry when the
+  option list crowds out the form. See docs/VALIDATION.md. The owner
+  requested local checks only for 0.1.112. It was never installed.
+  In isolated trial 0.1.111 Rust owns Wi-Fi boot and portal phases,
+  join deadlines, fallback to setup and the order of credential and
+  mode persistence. Keep HTTP dispatch outside the Rust state borrow.
+  The C++ adapter operates the radio, DNS, NVS and service startup.
+  Keep initial setup indefinite and manual setup limited to 180 seconds,
+  allowing a running join to finish first. Approved C3 SuperMini WLAN
+  OTA retained 0.1.110. Home reconnection, dashboard, login, station
+  assignments and paired Matter passed. See docs/VALIDATION.md.
   EN/DE setup and Local Mode browser and native HTTP, station config,
   GPIO preferences, endpoint registry and status tests passed.
   All eight Rust release tests passed with the compact flags. The
@@ -517,10 +847,10 @@ change. Keep current facts. User instructions win.
   The USB reader also accepts the previous suffixed Matter versions.
   Actions run 45140983557 published 0.1.29. All four live artifact checks
   and EN/DE WebFlasher checks at 1040, 390 and 320 px passed.
-- Pin Arduino ESP32 3.3.12, NimBLE-Arduino 2.5.2, WiFiManager 2.0.17,
+- Pin Arduino ESP32 3.3.12, NimBLE-Arduino 2.5.2,
   ArduinoJson 6.21.5, Espressif Rust 1.97.0.0, espup 0.19.0 and rs-matter rev
   `43f61585a439f1a1e90924b696a6280850ef0145`. Keep Cargo resolution locked.
-- From 0.1.45 the builder stages WiFiManager 2.0.17 per build and omits
+- From 0.1.45 through trial 0.1.101 the builder staged WiFiManager and omitted
   registration of its two firmware upload routes, which the bridge already
   blocks. Verify in the final ELF that the setup handlers and the chip's
   normal OTA writer are present and the WiFiManager upload handlers are
@@ -912,25 +1242,31 @@ change. Keep current facts. User instructions win.
   exception. Keep metadata sorted by actual endpoint ID and retain direct
   and wildcard Descriptor regression coverage. Power commands enqueue physical
   work. Matter OnOff and Reachable report measurements.
-- The ESP32, S3 and C6 mDNS responder reuses rs-matter's DNS response builder for HTTP
+- After 0.1.85 all profiles, including C3, reuse rs-matter's DNS response builder for HTTP
   discovery in Local Mode and after a Matter startup or runtime failure.
   Keep the recovery responder on the foreground task and on the active
   Wi-Fi interface. Close Matter sockets before starting it, preserve
   hostname lookups and `_http._tcp` discovery, and never advertise a
-  Matter service from recovery. Exclude Espressif mDNS from those three
-  targets and retain it on C3 pending Local Mode and failure tests. The owner confirmed
+  Matter service from recovery. Exclude Espressif mDNS on every profile.
+  Keep the C3 Local Mode and forced Matter startup failure hardware tests
+  open until both pass. Use the C3 mDNS checklist in docs/VALIDATION.md
+  first if a .local regression appears. The owner confirmed
   physical .local access on the C6 SuperMini in Local Mode and with an
   induced Matter startup failure.
   An isolated 0.1.83 SuperMini C3 comparison with the C6 recovery path
   saved 33,104 app bytes and 2,072 static RAM bytes. All eight Rust
   release tests with compact crypto, ELF checks, identical pre-app
   segments, package checksums and OTA replay passed. The recovery task
-  requests 3,040 contiguous heap bytes. Keep the production C3 fallback.
+  requests 3,040 contiguous heap bytes.
   Owner-approved isolated 0.1.84 C3 SuperMini WLAN OTA took 30.5 s
   on the first attempt. The app uses 1,902,080 bytes with 64,000 free.
   Login, dashboard, 16 assignments, four reachable stations, paired
   Matter and previous slot 0.1.83 passed. Home mDNS verified while
   Matter was running. C3 recovery remains untested on hardware.
+  The local follow-up using the 0.1.85 version label passed all eight
+  Rust host tests, ELF checks, package checksums and OTA receiver replay.
+  Free bytes per slot were 63,984 on C3 SuperMini, 82,048 on XIAO C3,
+  64,000 on WeAct C3 and 64,016 on C3-Zero. These builds are local only.
   Isolated cross-platform builds compared smaller multipart buffers,
   direct OTA and Rust mDNS recovery. See docs/VALIDATION.md for sizes.
   The ESP32 and S3 Rust recovery builds passed package checks. Eight
@@ -1019,7 +1355,7 @@ change. Keep current facts. User instructions win.
   Preserve multipart clients. Both C3 paths use ESP-IDF sequential OTA
   writes to the inactive slot, with boot selection only after verifying the
   package, digest and complete ESP image. Classic ESP32, S3 and C6 use the
-  existing multipart and Arduino Update path.
+  existing multipart and Arduino Update path in that historical build.
   Keep personal-session authorization, upload token and cancellation.
   All six local packages fit the existing slots. The owner-authorized
   C3 SuperMini OTA from 0.1.39 to 0.1.40 verified the raw upload path.
@@ -1190,7 +1526,7 @@ change. Keep current facts. User instructions win.
   policy, custom hostname, AP and DNS-SD behavior.
 - Default setup SSID and hostname are `Lighthouse-Bridge-Setup-XXXXXX` and
   `lighthouse-bridge-xxxxxx` using the STA MAC suffix. Valid custom names take
-  precedence. WiFiManager runs a protected nonblocking setup portal with
+  precedence. The Rust HTTP receiver serves a protected setup portal with
   USB diagnostics. BOOT is GPIO9 on C3 and GPIO0 on classic/S3.
 - Release 0.1.34 uses the 0.1.30 WiFiManager auto-connect and portal
   path. The setup experiments in 0.1.31 through 0.1.33 are historical.

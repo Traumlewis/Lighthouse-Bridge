@@ -14,11 +14,11 @@ from firmware_assets import APP_LIMIT, LOGO_SOURCE, PORTAL_ASSETS, ROOT, render_
 from rs_boards import BOARDS
 from prepare_c6_sdk import DEFAULT_WORK as C6_SDK_WORK, IDF_REV as C6_IDF_REV
 from rs_matter_link import (
-    validate_cache_safe_symbols, validate_diagnostics_symbols, validate_wifi_manager_portal,
+    validate_cache_safe_symbols, validate_diagnostics_symbols, validate_setup_portal,
     validate_wifi_wrapper, validate_riscv_register_helpers,
 )
 
-VERSION = '0.1.85'
+VERSION = '0.1.129'
 RS_REV = '43f61585a439f1a1e90924b696a6280850ef0145'
 CORE = '3.3.12'
 SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
@@ -31,7 +31,9 @@ SEGMENTS = [('bootloader', 0x1000, 'RsMatter.ino.bootloader.bin'),
 BUILD_SOURCES = (
     'tools/build_rs_matter.py', 'tools/firmware_assets.py', 'tools/ota_package.py',
     'tools/rs_matter_link.py', 'tools/rs_boards.py', 'tools/requirements-matter-build.txt',
-    'tools/prepare_c6_sdk.py',
+    'tools/prepare_c6_sdk.py', 'tools/build_native_idf.py',
+    *(p.relative_to(ROOT).as_posix() for p in sorted((ROOT/'firmware/idf').rglob('*'))
+      if p.is_file() and (p.suffix in ('.h', '.cpp') or p.name == 'CMakeLists.txt' or p.name.startswith('sdkconfig.defaults'))),
     LOGO_SOURCE, 'tools/legacy_dashboards.json',
     *(path for _, path in PORTAL_ASSETS),
 )
@@ -48,21 +50,6 @@ def source_fingerprint():
     for path in sorted(set(paths)):
         digest.update(str(path.relative_to(ROOT)).encode());digest.update(path.read_bytes())
     return digest.hexdigest()
-
-
-def stage_wifi_manager(source, destination):
-    """Keep the installed library intact and omit the bridge's shadowed routes."""
-    handlers = (
-        b'  server->on(WM_G(R_update), std::bind(&WiFiManager::handleUpdate, this));',
-        b'  server->on(WM_G(R_updatedone), HTTP_POST, std::bind(&WiFiManager::handleUpdateDone, this), std::bind(&WiFiManager::handleUpdating, this));',
-    )
-    contents = (source / 'WiFiManager.cpp').read_bytes()
-    if any(contents.count(handler) != 1 for handler in handlers):
-        raise ValueError('Unexpected WiFiManager 2.0.17 upload route definitions')
-    shutil.copytree(source, destination)
-    for handler in handlers:
-        contents = contents.replace(handler, b'', 1)
-    (destination / 'WiFiManager.cpp').write_bytes(contents)
 
 
 def stage_c6_nimble(source, destination):
@@ -83,6 +70,8 @@ def main():
     parser.add_argument('--c6-sdk', type=Path, default=C6_SDK_WORK / 'sdk')
     parser.add_argument('--build-dir', type=Path, default=ROOT / '.pio/rs-matter-build')
     parser.add_argument('--skip-compile', action='store_true', help='Package a previously compiled matching sketch')
+    parser.add_argument('--sdk-ble', action='store_true',
+                        help='Trial ESP-IDF NimBLE host with the Arduino runtime on C3, S3 or C6')
     args = parser.parse_args()
     board=BOARDS[args.board]
     riscv = board['target'].startswith('riscv32')
@@ -104,7 +93,15 @@ def main():
         args.build_dir=ROOT/('.pio/rs-matter-build-'+args.board)
     library_info = json.loads(subprocess.check_output([args.arduino_cli, 'lib', 'list', '--format', 'json']))
     libraries = {entry['library']['name']: entry['library'] for entry in library_info['installed_libraries']}
-    for name, version in [('NimBLE-Arduino', '2.5.2'), ('ArduinoJson', '6.21.5'), ('WiFiManager', '2.0.17')]:
+    sdk_ble = args.sdk_ble
+    if sdk_ble and board['family'] == 'ESP32':
+        parser.error('Classic Arduino SDK selects Bluedroid. Use build_native_idf.py for ESP-IDF NimBLE.')
+    if sdk_ble:
+        sdk_identity += ':sdk-ble'
+    required = {'ArduinoJson': '6.21.5'}
+    if not sdk_ble:
+        required['NimBLE-Arduino'] = '2.5.2'
+    for name, version in required.items():
         if libraries.get(name, {}).get('version') != version:
             raise SystemExit(f'Install {name}@{version} using Arduino CLI first')
     sketch = ROOT / ('.pio/rs-matter-sketch' if args.board=='esp32' else '.pio/rs-matter-sketch-'+args.board) / 'RsMatter'
@@ -126,11 +123,8 @@ def main():
     stamp=args.build_dir/'lighthouse-source-sha256'
     if args.skip_compile and (not stamp.exists() or stamp.read_text().strip()!=fingerprint):
         raise ValueError('Compiled rs-matter source fingerprint does not match; rebuild required')
-    host_config='-include '+str(ROOT/'firmware/rs_nimble_config.h')+' '
-    # Compile WebServer and the sketch with identical HTTPRaw/HTTPUpload layouts.
-    raw_config='-DHTTP_UPLOAD_BUFLEN=512 '
-    if board['chip']==5:
-        raw_config += '-DHTTP_RAW_BUFLEN=512 '
+    host_config = ('-DLH_SDK_BLE ' if sdk_ble else
+                   '-include '+str(ROOT/'firmware/rs_nimble_config.h')+' -DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED ')
     board_config=f"-D{board['define']} " if 'define' in board else ''
     if not args.skip_compile:
         version=subprocess.check_output(['rustc','+esp','--version'],text=True)
@@ -150,8 +144,7 @@ def main():
         rust_env[f'CARGO_TARGET_{rust_target_env}_RUSTFLAGS'] = rust_flags
         # Classic ESP32 needs flash headroom for both Lighthouse protocols.
         cargo_features = ['--features', 'matter-warn-log'] if board['chip'] == 0 else []
-        if board['chip'] != 5:
-            cargo_features += ['--features', 'c6-mdns-recovery']
+        cargo_features += ['--features', 'c6-mdns-recovery']
         subprocess.run(['cargo','+esp','build','--locked','-Z','build-std=core,alloc','--target',board['target'],'--release','--manifest-path',str(crate/'Cargo.toml'),*cargo_features],check=True,env=rust_env)
         # The CLI selects the installed core; refuse silent upgrades/downgrades.
         platforms = json.loads(subprocess.check_output([args.arduino_cli, 'core', 'list', '--format', 'json']))['platforms']
@@ -162,17 +155,14 @@ def main():
         # compiler_builtins and crashes during flash initialization.
         compile_args = [args.arduino_cli, 'compile', '--fqbn', fqbn, '--build-property',
                         f'upload.maximum_size={APP_LIMIT}', '--build-property',
-                        'compiler.cpp.extra_flags='+host_config+raw_config+board_config+'-DWM_NODEBUG -DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED -Oz -flto ' + ' '.join('-I' + str(path) for path in
+                        'compiler.cpp.extra_flags='+host_config+board_config+'-Oz -flto ' + ' '.join('-I' + str(path) for path in
                           [ROOT / 'include', ROOT / 'src', ROOT/'firmware', sketch]) + save_restore,
-                        '--build-property', 'compiler.c.extra_flags='+host_config+'-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED -Oz' + save_restore,
+                        '--build-property', 'compiler.c.extra_flags='+host_config+'-Oz' + save_restore,
                         '--build-property', 'compiler.c.elf.extra_flags=-Oz -flto -flto-partition=one -Wl,--wrap=esp_wifi_init',
                         '--build-property', 'compiler.libraries.ldflags=-Wl,--undefined=memcpy,--undefined=memmove,--undefined=memset,--undefined=memcmp,--undefined=strlen -lc '+str(rustlib),
                         '--build-path', str(args.build_dir.resolve()), *sdk_args]
-        with TemporaryDirectory(prefix='.wifi-manager-', dir=sketch.parent) as workspace:
-            staged_wifi_manager = Path(workspace) / 'WiFiManager'
-            stage_wifi_manager(Path(libraries['WiFiManager']['install_dir']), staged_wifi_manager)
-            compile_args += ['--library', str(staged_wifi_manager)]
-            if c6:
+        with TemporaryDirectory(prefix='.bridge-libs-', dir=sketch.parent) as workspace:
+            if c6 and not sdk_ble:
                 nimble = Path(workspace) / 'NimBLE-Arduino'
                 stage_c6_nimble(Path(libraries['NimBLE-Arduino']['install_dir']), nimble)
                 compile_args += ['--library', str(nimble)]
@@ -197,26 +187,40 @@ def main():
     cache_symbols = validate_cache_safe_symbols(nm_output, board['family'])
     diagnostic_symbols = validate_diagnostics_symbols(nm_output, board['family'])
     wifi_wrapper = validate_wifi_wrapper(nm_output)
-    validate_wifi_manager_portal(nm_output, board['family'])
+    validate_setup_portal(nm_output, board['family'])
     if c6:
         validate_riscv_register_helpers(nm_output)
-    if board['chip'] != 5:
-        symbols = {line.rsplit(maxsplit=1)[-1] for line in nm_output.splitlines() if line.strip()}
-        if 'lh_rs_mdns_recovery' not in symbols or {'mdns_init', 'mdns_service_add', 'MDNS'} & symbols:
-            raise ValueError('Target must link Rust HTTP mDNS recovery without Espressif mDNS')
+    symbols = {line.rsplit(maxsplit=1)[-1] for line in nm_output.splitlines() if line.strip()}
+    if 'lh_rs_mdns_recovery' not in symbols or {'mdns_init', 'mdns_service_add', 'MDNS'} & symbols:
+        raise ValueError('Target must link Rust HTTP mDNS recovery without Espressif mDNS')
     print('Verified cache-off libc definitions: ' + json.dumps(cache_symbols, sort_keys=True))
     if fingerprint!=hashlib.sha256((source_fingerprint()+args.board+sdk_identity).encode()).hexdigest(): raise ValueError('Source changed during compilation; rebuild required')
     if not args.skip_compile: stamp.write_text(fingerprint+'\n')
     segments = [(offset, (args.build_dir / filename).read_bytes()) for _, offset, filename in segments_spec]
+    info = {'version': VERSION, 'board':args.board, 'chip_family':board['family'], 'engine':'rs-matter','rs_matter_revision':RS_REV,'rust_toolchain':'1.97.0.0','arduino_esp32': CORE, 'nimble': 'esp-idf' if sdk_ble else '2.5.2',
+            'app_bytes': len(segments[-1][1]), 'app_slot_bytes': APP_LIMIT,
+            'cache_safe_libc': cache_symbols, 'allocation_diagnostics': diagnostic_symbols, 'wifi_init_wrapper': wifi_wrapper, 'hardware_validated': False, 'stations': 16, 'bridge_name': 'Lighthouse-Bridge',
+            'device_type': 'on_off_light', 'dashboard': True, 'local_api': True, 'ota': True}
+    if c6:
+        info.update(esp_idf_revision=C6_IDF_REV, c6_sdk_sha256=sdk_identity)
+    write_package(args.board, segments, info, required, libraries)
+
+
+def write_package(board_id, segments, info, required=(), libraries=None):
+    board = BOARDS[board_id]
+    crate = ROOT/'firmware/rust'
+    flash_mib = board.get('flash_mib', 4)
+    segments_spec = [(name, board['boot'] if name == 'bootloader' else offset, filename)
+                     for name, offset, filename in SEGMENTS]
     validate_segments(segments, board['chip'], board['boot'], flash_mib)
     if (b'LHBRIDGE-RUNTIME-V1-ESP32' not in segments[-1][1] or VERSION.encode() not in segments[-1][1]
             or b'Lighthouse-Bridge' not in segments[-1][1]):
         raise ValueError('Application is not the expected Lighthouse Bridge build')
-    identity = f'LH-SLOT:{args.board}:{VERSION}'.encode() + b'\0'
+    identity = f'LH-SLOT:{board_id}:{VERSION}'.encode() + b'\0'
     if segments[-1][1][:0x40000].count(identity) != 1:
         raise ValueError('Missing or ambiguous firmware slot identity')
     output = ROOT / 'dist/rs-matter'
-    if args.board!='esp32': output=output/args.board
+    if board_id!='esp32': output=output/board_id
     output.mkdir(parents=True, exist_ok=True)
     parts, checksums = [], []
     for (name, offset, _), (_, payload) in zip(segments_spec, segments):
@@ -224,7 +228,7 @@ def main():
         (output / filename).write_bytes(payload)
         digest = hashlib.sha256(payload).hexdigest()
         checksums.append(f'{digest}  {filename}\n')
-        parts.append({'offset': offset, 'path': f'firmware/rs-matter/'+('' if args.board=='esp32' else args.board+'/')+f'{filename}?sha={digest}'})
+        parts.append({'offset': offset, 'path': f'firmware/rs-matter/'+('' if board_id=='esp32' else board_id+'/')+f'{filename}?sha={digest}'})
     ota_name = f'lighthouse-bridge-{VERSION}.lhota'
     ota = package(segments[-1][1],board['chip'])
     (output / ota_name).write_bytes(ota)
@@ -235,12 +239,6 @@ def main():
         'new_install_prompt_erase': True, 'new_install_improv_wait_time': 0,
         'builds': [{'chipFamily': board['family'], 'parts': parts}],
     }, indent=2) + '\n')
-    info = {'version': VERSION, 'board':args.board, 'chip_family':board['family'], 'engine':'rs-matter','rs_matter_revision':RS_REV,'rust_toolchain':'1.97.0.0','arduino_esp32': CORE, 'nimble': '2.5.2',
-            'app_bytes': len(segments[-1][1]), 'app_slot_bytes': APP_LIMIT,
-            'cache_safe_libc': cache_symbols, 'allocation_diagnostics': diagnostic_symbols, 'wifi_init_wrapper': wifi_wrapper, 'hardware_validated': False, 'stations': 16, 'bridge_name': 'Lighthouse-Bridge',
-            'device_type': 'on_off_light', 'dashboard': True, 'local_api': True, 'ota': True}
-    if c6:
-        info.update(esp_idf_revision=C6_IDF_REV, c6_sdk_sha256=sdk_identity)
     (output / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n')
     archive = output / f'lighthouse-bridge-{VERSION}.zip'
     temporary = archive.with_suffix('.zip.tmp')
@@ -273,7 +271,7 @@ def main():
                 if candidates: break
             for file in sorted(candidates):
                 bundle.write(file,Path('third-party-licenses/rust')/(dependency['name']+'-'+dependency['version'])/file.name)
-        for name in ['NimBLE-Arduino', 'ArduinoJson', 'WiFiManager']:
+        for name in required:
             directory = Path(libraries[name]['install_dir'])
             for file in directory.rglob('*'):
                 if file.is_file() and file.name.lower().startswith(('license', 'notice', 'copying')):

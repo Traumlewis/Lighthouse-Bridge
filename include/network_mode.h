@@ -2,8 +2,17 @@
 #include <cstring>
 namespace bridge {
 enum class NetworkMode { Home, Local };
+#ifdef LH_RUST_CONFIG
+enum class NetworkStart : unsigned char { Home, Local, Setup };
+extern "C" NetworkStart lh_network_start(bool,bool);
+extern "C" bool lh_local_mode(const char*);
+#endif
 inline NetworkMode storedNetworkMode(const char* value) {
+#ifdef LH_RUST_CONFIG
+  return lh_local_mode(value) ? NetworkMode::Local : NetworkMode::Home;
+#else
   return value && !std::strcmp(value,"local") ? NetworkMode::Local : NetworkMode::Home;
+#endif
 }
 inline const char* networkModeName(NetworkMode mode) { return mode == NetworkMode::Local ? "local" : "home"; }
 // One atomic NVS string; never rewrite Wi-Fi credentials, authentication or fabrics.

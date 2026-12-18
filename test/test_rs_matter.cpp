@@ -62,5 +62,19 @@ int main() {
   assert(!v1WriteNeedsRetry(configs[1],Target::Sleep,true,11));
   finish(states[0],states[0].generation,true,kV1LastOff,300,StationError::None);
   assert(states[0].commandConfirmed&&!matterOn(configs[0],states[0]));
+#ifdef LH_NATIVE_IDF
+  StationState group[kStations]{};
+  assert(!lh_station_occupied(group,true));
+  group[0].reading=true;
+  assert(lh_station_occupied(group,true) && !lh_station_occupied(group,false));
+  configs[1].offState=Target::Standby;
+  assert(!lh_queue_target(configs,group,1,Target::Standby,false,false,20));
+  assert(lh_queue_target(configs,group,-1,Target::Sleep,true,false,30));
+  assert(group[0].requested==Target::Sleep && group[1].requested==Target::Standby);
+  for(auto& row:group) assert(row.pending && row.groupCommand && row.requestedMs==30);
+  assert(lh_queue_target(configs,group,2,Target::On,false,true,40));
+  assert(!group[1].groupCommand && group[1].requested==Target::On && group[0].groupCommand);
+  assert(lh_station_occupied(group,false));
+#endif
   puts("rs-matter: 16 endpoint commands, measured state, coalescing, fresh toggle, maintenance gates passed.");
 }

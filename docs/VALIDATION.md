@@ -1,5 +1,1300 @@
 # Firmware validation
 
+## WebFlasher release checks (0.1.129)
+
+All 14 native profiles passed local WebFlasher assembly, image layout
+and ZIP checks. The C3 SuperMini package matched the restored hardware
+image byte for byte. All 32 Python tests and the full npm suite passed,
+including simulated board selection, USB and both dashboard languages.
+USB installation on every profile has not been verified physically.
+
+## Native BLE scheduling and upload decisions (0.1.129)
+
+After a write the locked Rust transition either finishes, schedules a
+group retry or returns the delay for a private retry. A superseded
+command skips further retries. The adapter rechecks the generation
+before and after address recovery. Rust controls worker admission,
+cursor rotation, idle timing and the Remote Mode stop decision. It
+publishes complete scan snapshots and resolves device information
+names from the last successful scan when the device omits its name.
+
+The raw and multipart handlers use the same Rust upload decisions.
+Only admission samples BLE state under lock. The adapter checks the
+session, owner, token and origin again before flash commit. Tests cover
+512 input combinations, raw length boundaries, invalid digests,
+truncation, scan failures and the four identification outcomes.
+Worker comparisons include 50,000 read and write cases plus 272
+admission and exit combinations.
+
+Both Rust variants passed 25 tests each, 32 Python tests passed and
+all 14 packages passed host replay and slot checks. C3 SuperMini used
+1,537,760 app bytes (+640) and C6 SuperMini used 1,684,848 (+672).
+The approved C3 OTA took 45.2 seconds using the 0.1.128 receiver.
+Login, dashboard bytes, unchanged configuration and backup validation
+passed after reboot. The previous slot reported 0.1.128.
+
+All 15 refresh samples showed four reachable stations and paired,
+ready Matter. First attempts for the four physical stations completed
+within 14.844 seconds of baseline. The last absent peer recorded an
+attempt at 70.207 seconds. Minimum loop and BLE stack reserves during
+refresh were 10,400 and 3,868 bytes. Discovery found four assigned
+stations and station 1 matched the stored eight-field information digest.
+After discovery and information retrieval, reserves were 7,720 and
+2,620 bytes, free heap was 51,680 bytes and allocation failures and
+BLE memory refusals remained zero. These are different workloads.
+The owner subsequently approved a physical check of station 1.
+Identify completed without a reported error. The dashboard API confirmed
+On after 13.0 seconds and Sleep after 6.6 seconds. No other station was
+commanded. Remote Mode was excluded.
+
+The 0.1.129 receiver accepted a separate diagnostic image in 39.8 seconds.
+It restarts before confirmation only when pending verification. After
+17 seconds, the original 0.1.129 reported 11.5 seconds uptime and no
+selectable previous slot. This is consistent with automatic rollback.
+The USB monitor captured no boot marker, so the exact reset path could
+not be verified. A normal 0.1.129 upload then succeeded in 44.6 seconds.
+Login, dashboard, all assignments, backup validation and paired Matter
+passed. Equal firmware versions are hidden by the slot switcher.
+The diagnostic image and its source are excluded from release archives.
+
+## Native BLE worker lifecycle (0.1.128)
+
+Rust copies a job under the worker lock. After a recovery scan, the
+worker rechecks the generation, radio restrictions and queue priority
+without advancing the read cursor. A stale completion clears the old
+retry and cannot confirm the new target. The C3 may defer a background
+read once for 750 ms. A deferred second attempt keeps its retry status
+and skips the address scan it already performed. Manual refresh and
+command confirmation bypass that delay.
+
+The Rust and C++ paths matched across 50,000 deterministic lifecycle
+cases. A separate sequence covered timer wrap, connection failure,
+address recovery, repeated memory pressure, manual refresh and a
+generation change during a retry. The write test compares decisions
+only. It sends no Bluetooth commands.
+
+All 14 native packages passed replay and slot checks. The C3 SuperMini
+image used 1,537,120 bytes and the C6 SuperMini used 1,684,176.
+Both Rust suites passed 25 tests each and 32 Python tests passed.
+
+The authorized C3 SuperMini WLAN upload took 44.3 seconds and retained
+0.1.127. Login, dashboard bytes, configuration export and backup dry
+run passed. After one refresh, first recorded attempt times relative
+to the pre-request baseline were 9.164, 10.914, 12.114 and 14.816 seconds
+for stations 1–4. Absent peers 5–16 recorded attempts at 38.266–77.829
+seconds. All 16 samples showed four reachable stations and paired,
+ready Matter. The loop and BLE stack minima were 10,660 and 3,728 bytes.
+Allocation failure and BLE memory refusal counters remained zero.
+The sample ended after 78.731 seconds. Long-term stability, physical
+writes and recovery under forced memory pressure remain unverified.
+
+## Native HTTP dispatch and Wi-Fi lifecycle (0.1.127)
+
+The native server binds callbacks to the Rust table at startup. The
+dashboard and setup portal use separate tables. Each method and path
+pair must bind exactly once before the listener can start. Rust selects
+the handler and checks session type, API key eligibility, request origin
+and JSON media type. Streaming OTA retains token checks before the first
+write and owner checks at commit. C++ supplies credentials, performs
+route-specific service calls and owns the sockets. The native ELF must
+contain lh_api_route. The Arduino build still requires lh_http_route.
+
+Rust tracks connectivity and scan state across SDK events. Home Wi-Fi
+continues to reconnect immediately on disconnection. If the driver
+rejects the connection request, the foreground loop retries after one
+second. A successful lease or manual mode cancels that retry. Setup and
+local mode disable automatic reconnect. Credentials go to flash only
+after obtaining an IP address. The adapter retains the ESP-IDF event
+structures, radio calls and credential buffer.
+
+The host suite exercises both dispatchers on sockets, including the
+actual 35 dashboard and nine setup registrations, status reads, denial
+responses and both OTA body formats. Rust tests cover 840 combinations
+of session, key, origin and media type, HTTP lengths and 304 responses,
+256 network change cases, persistence order and timer wrap.
+The isolated Python suite passed 32 tests with 0.1.85 fixtures.
+
+All 25 Rust tests passed in debug and release builds. The socket
+test with AddressSanitizer and UndefinedBehaviorSanitizer passed both
+OTA formats with the full C3 SuperMini package. All 14 profiles passed
+native package, partition, linker, replay and slot checks. The C3 and
+C6 SuperMini packages passed replay in both the 0.1.126 and 0.1.127
+readers. The C3 SuperMini application uses 1,537,168 bytes (+2,608)
+with 428,912 free per slot. The C6 SuperMini uses 1,683,984 bytes with
+282,096 free per slot.
+
+The approved C3 SuperMini OTA took 42.7 seconds. Home Wi-Fi returned
+and the other slot offered 0.1.126. An initial comparison used a
+stale XIAO HTML fixture from the shared build directory. Check the
+board label when collecting generated files. The installed package
+digest matched the final SuperMini rebuild and the dashboard matched
+the SuperMini HTML byte for byte. The existing password worked,
+the 16-entry export digest was unchanged and a backup dry run passed.
+Before and after OTA the same eight unauthenticated requests returned
+401, four unavailable paths returned 404 and the ETag returned 304.
+Authenticated reads and three dashboard reloads passed. At 54.9 seconds
+uptime four stations were reachable, Matter was ready and paired, and
+the allocation failure count was zero. No live disconnection, portal
+switch, physical power command, commissioning or forced rollback was
+performed. Other boards were tested locally only.
+
+## Native station state and JSON documents (0.1.126)
+
+The native ESP-IDF build uses Rust for group and individual requests,
+read and write completion, stale generations, command confirmation,
+Matter toggles and V1 reachability. A batch uses one timestamp under
+the worker lock. Only surviving station identities retain their Matter
+endpoints after an interrupted save. The checkpoint still covers up
+to 32 bindings for 16 current and 16 proposed stations.
+
+The Rust document reader decodes strings in place, borrows a fixed
+node pool and filters bundled settings during boot. The C++ document
+views keep the existing route and storage call sites. Input stays alive
+through the last read. Rust emits JSON to the existing count and write
+sinks. The firmware schema uses integers from -2147483648 to 4294967295.
+The document reader rejects duplicate keys, invalid UTF-8, fractional
+numbers, more than eight container levels and trailing data. The
+fast path for simple power requests retains its existing parser.
+
+Run `bash test/check_rs_config.sh` with the pinned Rust toolchain.
+Host checks matched 50,000 state transitions and 1,920 station record
+cases against the C++ reference. Native tests covered all 16 Matter
+endpoints, V1 and V2 commands, 32 bindings, UTF-8 escapes, output failures
+and memory limits. Eight C++ host binaries passed AddressSanitizer and
+UndefinedBehaviorSanitizer. An additional local round trip compared
+15,000 generated JSON values with Python. The 31 Python tests used
+the isolated 0.1.85 release fixtures.
+
+All 19 Rust tests passed in debug and release configurations. All
+14 native packages passed symbol, partition, OTA replay, corruption,
+truncation and slot identity checks. Both the 0.1.125 and 0.1.126
+readers accepted both SuperMini versions for C3 and C6. Compared with
+0.1.125 the application shrank by 6,080 bytes on C3 SuperMini and
+5,168 bytes on C6 SuperMini. These figures measure flash space.
+
+| Profile | App bytes | Free bytes per slot |
+| --- | ---: | ---: |
+| esp32 | 1540960 | 425120 |
+| esp32-key | 1540688 | 425392 |
+| weact-c3 | 1534528 | 431552 |
+| c3-supermini | 1534560 | 431520 |
+| s3-supermini | 1548528 | 417552 |
+| xiao-c3 | 1534544 | 431536 |
+| xiao-s3 | 1548544 | 417536 |
+| c3-zero | 1534528 | 431552 |
+| s3-zero | 1548544 | 417536 |
+| c6-devkitc-1 | 1681392 | 284688 |
+| xiao-c6 | 1681760 | 284320 |
+| c6-zero | 1681360 | 284720 |
+| waveshare-c6-dev-kit | 1681408 | 284672 |
+| c6-supermini | 1681392 | 284688 |
+
+The approved C3 SuperMini WLAN upload from 0.1.125 completed in
+43.2 seconds. The previous slot offered 0.1.125. The bridge rejoined
+home Wi-Fi, accepted the existing login and served the expected dashboard.
+At 13.1 seconds uptime four of 16 entries were reachable and Matter
+reported ready and paired. The backup dry run passed with confirm=false.
+The final export digest matched the pre-update digest. At 24.3 seconds
+uptime the allocation failure count was zero. This short check did
+not exercise physical switching, forced rollback or C6 hardware.
+
+## Backup import (0.1.125)
+
+Rust now validates room and device names and resolves raw MAC and BSID
+values against the local station table. The adapter checks JSON types,
+discards imported IDs and retains the existing commit path. Host checks
+compared 35 label combinations and 105 station combinations with the
+previous rules. Both SuperMini versions 0.1.124 and 0.1.125 passed local
+OTA replay, slot, corruption and truncation checks with both readers.
+C3 uses 1,540,640 bytes (+160), C6 uses 1,686,560 (+144).
+The approved C3 SuperMini WLAN upload through the 0.1.124 receiver
+took 45.7 seconds. After restart the slot API offered 0.1.124. Login
+and exact dashboard bytes passed. At 16.7 seconds uptime four of 16
+entries were reachable and Matter was ready and paired. The backup
+dry run returned valid with confirm=false and the final export digest
+matched the pre-update digest. No import was committed.
+
+## Web sessions and account preferences (0.1.124)
+
+The native trial includes the OTA changes from 0.1.122 and 0.1.123.
+Rust selects a free or oldest slot and the first fresh matching session
+using one timestamp per decision. C++ compares tokens and retains the
+existing cookie, remembered digest and NVS format. Missing remember_session
+retains the current setting. Invalid names retain error precedence.
+The host suite compared 12,288 session combinations and 504 account
+inputs including timer wrap, ties, omitted fields and wrong JSON types.
+
+Both native SuperMini images grew by 272 bytes over 0.1.123. C3 uses
+1,540,480 bytes and C6 uses 1,686,416. Both receivers recognized the
+0.1.121 and 0.1.124 packages for both boards. Replay, corruption,
+truncation and slot checks passed. The new reader also passed replay
+of all 14 native 0.1.120 packages.
+
+The approved C3 SuperMini WLAN upload from 0.1.121 took 53.7 seconds.
+The slot API retained 0.1.121. Dashboard bytes, login, configuration
+digest and backup validation passed. Four stations among 16 entries
+were reachable at 13.7 seconds and Matter remained ready and paired.
+After logout the first session cookie returned HTTP 401 while the
+second session still read the same configuration. Both test sessions
+were logged out. No account preferences were changed. Remembered login
+across a reboot remains untested. See 0.1.125 for the subsequent upload.
+
+## Rust OTA reservation and switch checks (0.1.123)
+
+The native trial includes the 0.1.122 streaming changes. Rust evaluates
+a snapshot of reservation, upload, completion and candidate flags. HTTP
+authentication and ownership, BLE pause, image verification and boot slot
+selection remain in the adapter. The host suite checked 2,048 combinations
+including commissioning, restart, portal and BLE activity. Expiry was
+checked at 0, 59,999, 60,000 and 60,001 ms with and without timer wrap.
+
+Local replay accepted all 14 native 0.1.120 packages. Both 0.1.121 and
+0.1.123 readers recognized the C3 and C6 SuperMini packages from both
+versions. SHA-256, corruption and truncation tests passed. Compared with
+0.1.121, C3 grew by 224 bytes to 1,540,208 and C6 by 256 to 1,686,144.
+No hardware update was performed. To exercise the new receiver on hardware,
+an upload must originate from a running 0.1.123 bridge.
+
+## Rust OTA payload checks (0.1.122)
+
+Rust validates chunk lengths before scanning for the product marker.
+After the first match, length checks and hashing continue through the
+last byte. Both receiver paths passed test/check_rs_config.sh including
+a missing marker with a matching digest, a marker at image end, trailing
+data and receiver reuse. A local seeded comparison against the previous
+matcher agreed on all 20,000 streams. The new reader accepted all 14
+0.1.120 packages. Both readers passed SHA-256, corruption, truncation
+and slot tests on the 0.1.121 and 0.1.122 C3 and C6 SuperMini packages.
+
+The C3 image grew by 32 bytes to 1,540,016, leaving 426,064 per slot.
+The C6 image grew by 80 bytes to 1,685,968, leaving 280,112 per slot.
+No hardware update or automatic rollback test was performed. A hardware
+test of the new receiver needs an upload from a running 0.1.122 build.
+
+## Rust slot reader (0.1.121)
+
+Rust scans product and version markers and legacy dashboard ETags.
+The adapter supplies 1,024-byte blocks with up to 96 bytes of lookahead
+and retains chip, partition and image verification. Both readers passed
+the host cases for block boundaries, duplicate markers, legacy precedence,
+maximum version length and failed reads. The Rust reader recognized all
+14 native 0.1.120 images. Both readers recognized the local 0.1.121 C3 and
+C6 SuperMini packages. OTA replay in 512-byte chunks passed, including
+rejection of corrupted and truncated packages.
+
+| SuperMini | App bytes | Change from 0.1.120 | Free per slot |
+| --- | ---: | ---: | ---: |
+| C3 | 1,539,984 | +192 | 426,096 |
+| C6 | 1,685,888 | +208 | 280,192 |
+
+The approved C3 SuperMini WLAN upload from 0.1.120 took 43.1 s.
+Manual switches to 0.1.120 and back to 0.1.121 passed. After all three
+boots the other slot was recognized, fresh login and dashboard bytes
+matched, the export digest was unchanged and Matter remained paired.
+Four of 16 entries were reachable at 13.6, 11.4 and 12.0 s uptime.
+No automatic rollback was triggered. C6 checks were local only.
+
+## Native ESP-IDF follow-up (0.1.118–0.1.120)
+
+The isolated builder now uses all 14 entries in tools/rs_boards.py.
+Pass the original board macro to both C++ translation units. Set GPIO3
+and GPIO14 low for the Seeed XIAO C6 onboard antenna. XIAO S3 uses an
+8 MiB header and octal PSRAM. S3 SuperMini and Zero use 4 MiB headers
+and quad PSRAM. Use a fresh build directory for each board when moving
+from the older defaults. Keep both existing app partitions.
+
+The approved C3 SuperMini home WLAN upload from 0.1.117 to 0.1.118
+took 43.0 s. The USB Serial/JTAG driver restored diagnostic replies.
+The previous version was absent from the slot response even though
+the local slot reader recognized the original 0.1.117 image. The
+Arduino SDK enabled bootloader rollback, while the initial native app
+did not confirm pending images. The old slot state was not read
+directly. Keep the existing rejection of invalid or aborted images.
+0.1.119 enables rollback and confirms a pending image after the
+HTTP listener starts and the foreground loop has run.
+
+The next WLAN upload took 44.1 s. The 0.1.119 slot API offered 0.1.118.
+Both trials passed 12 exact dashboard reads each with alternating full
+and compact status, unchanged configuration exports, backup validation,
+16 assignments, four reachable stations and paired Matter. The first
+0.1.118 scan saw three assigned peers, the second saw all four. The
+0.1.119 scan matched the earlier four-device set. All eight station 1
+information fields matched the reference on both builds. At 94.9 s
+0.1.119 reported 51,308 free heap bytes, 32,152 minimum free and 40,960
+largest DMA block. No failed allocations or BLE memory refusals were
+counted. No power commands were sent.
+
+The first USB access response after reboot did not pass the live home
+network assertion. Subsequent requests passed. The WebFlasher repeats
+its queries every two seconds. A separate capture on 0.1.119 found
+90 bytes of a partial log before an otherwise valid LH_INFO reply.
+0.1.120 starts native USB JSON replies on a new line. Keep the WebFlasher
+parser strict about protocol markers at the beginning of a line.
+
+The C3 SuperMini WLAN upload from 0.1.119 to 0.1.120 took 41.8 s.
+The slot API offered 0.1.119 after the restart. No slot switch, forced
+rollback or further reboot was performed. Password login, full export
+digest, backup dry run, 12 byte-exact dashboard downloads with alternating
+status queries, all 16 entries, four reachable stations and paired Matter
+passed. The scan found the four assigned peers. Station 1 returned all
+eight information fields unchanged. At 93.2 s uptime the bridge reported
+51,328 free heap bytes, 33,300 minimum free, 38,912 largest DMA block,
+10,692 foreground and 2,624 BLE stack headroom. There were no reported
+failed allocations or BLE memory refusals. This is a short test.
+
+Three USB sessions each sent three pairs of WebFlasher queries at two
+second intervals. The actual site parsers accepted nine live device and
+nine paired Matter responses. An additional incomplete 49-character
+device record was discarded at startup. Three separate rounds of device,
+Wi-Fi and Matter commands passed. No raw USB responses are stored here.
+
+The owner-approved C3 SuperMini manual slot test used the dashboard API
+to switch from 0.1.120 to 0.1.119 and back. Both boots passed fresh login,
+exact dashboard and configuration digest checks. At 10.3 and 12.4 s uptime
+respectively, four of 16 entries were reachable and Matter was ready and
+paired. Both reported the opposite slot correctly. No automatic rollback
+or station switching was triggered.
+
+All 14 local native 0.1.120 images passed the ELF, partition, chip,
+capacity and slot identity checks, 512-byte receiver replay, SHA-256,
+corruption and truncation tests. Only C3 SuperMini ran on hardware.
+The host suite and WebFlasher serial tests passed. All 31 Python tests
+passed using the matching 0.1.85 fixture for the legacy release assets.
+The workspace dist still contains 0.1.75. No release files were replaced.
+
+| Profile | App bytes | Free bytes per slot |
+| --- | ---: | ---: |
+| esp32 | 1543520 | 422560 |
+| esp32-key | 1543216 | 422864 |
+| weact-c3 | 1539760 | 426320 |
+| c3-supermini | 1539792 | 426288 |
+| s3-supermini | 1550944 | 415136 |
+| xiao-c3 | 1539760 | 426320 |
+| xiao-s3 | 1550944 | 415136 |
+| c3-zero | 1539744 | 426336 |
+| s3-zero | 1550960 | 415120 |
+| c6-devkitc-1 | 1685680 | 280400 |
+| xiao-c6 | 1686048 | 280032 |
+| c6-zero | 1685648 | 280432 |
+| waveshare-c6-dev-kit | 1685696 | 280384 |
+| c6-supermini | 1685680 | 280400 |
+
+## Native ESP-IDF trial (0.1.117)
+
+The isolated target uses the ESP-IDF 5.5.5 revision pinned in
+tools/prepare_c6_sdk.py. It starts the existing bridge in app_main on
+an 18,432-byte main task. C++ adapters use ESP-IDF GPIO, Wi-Fi, netif,
+lwIP sockets, serial console and FreeRTOS. ArduinoJson 6.21.5 remains
+a standalone header dependency. Rust controls the connection guard,
+security retry, encryption deadline and disconnect wait. The SDK owns
+the GAP events, link handle, host task, ATT callbacks and mbufs.
+
+Activate the pinned IDF Python environment with zopfli, GCC 14.2.0 and
+the project Espressif Rust toolchain on PATH. Set IDF_PATH to the pinned
+checkout with submodules initialized. The old --json-src option was removed in 0.1.126. The reference
+tests still use ~/Arduino/libraries/ArduinoJson/src.
+Run from the repository root.
+
+```sh
+bash test/check_rs_config.sh
+python tools/build_native_idf.py --board c3-supermini
+```
+
+The build stages a versioned Rust manifest and dashboard under the build
+directory. Use a separate directory per profile. Output is an OTA trial
+under .pio/idf-<profile>. Never replace an installed bootloader, partition
+table or OTA data with CMake outputs during an OTA test.
+
+| Profile | Native app bytes | Free per slot | Saved vs 0.1.115 |
+| --- | ---: | ---: | ---: |
+| esp32 | 1542640 | 423440 | 303872 |
+| c3-supermini | 1533120 | 432960 | 306144 |
+| s3-supermini | 1544864 | 421216 | 241280 |
+| c6-supermini | 1679248 | 286832 | 189808 |
+
+All four locally built images passed the ELF guards and OTA packaging.
+The link maps use the ESP-IDF libbt GAP implementation. Each partition
+table matched the 0.1.115 baseline byte for byte. A local replay harness
+used the previous Rust header and chip checks, verified SHA-256 and
+rejected corrupt and truncated packages on all four targets. Its old
+1,700,000-byte fixture lower bound was replaced by the actual OTA header
+plus ESP image prefix length. No firmware check was relaxed. Host tests
+covered delayed cleanup across timer wrap and the new text buffer under
+ASan and UBSan. The approved C3 SuperMini WLAN upload from 0.1.115
+took 34 seconds and retained that slot. Home Wi-Fi, password login,
+dashboard bytes, full export digest, backup dry run, 16 entries and
+paired Matter passed. Four stations were reachable at 12.2 s uptime.
+Free heap was 31,084 bytes before OTA (5.4 h uptime) and 56,416 at
+75.6 s after restart. Largest DMA blocks were 19,444 and 45,056 bytes.
+No allocation failures were counted. Different uptimes limit comparison.
+USB diagnostics passed before OTA. After OTA LH_INFO failed repeatedly
+on the same VM port, including a host tty drain stall. Cause unknown.
+The owner confirmed that Alexa switching worked through the existing
+Matter pairing on the C3 SuperMini after the 0.1.117 update.
+Pending checks include USB recovery, remembered sessions, direct BLE
+commands, setup DNS, GPIO, remote wake and an outgoing OTA.
+No release deployment.
+Other WebFlasher profiles still use the existing release path.
+
+## SDK BLE host with Arduino runtime (0.1.116)
+
+The intermediate --sdk-ble variant retained the Arduino runtime on C3,
+S3 and C6. Classic used the existing NimBLE-Arduino host. The default
+Arduino build retains its previous host and C6 staging. Four packages,
+19 Rust tests, 29 Python tests and the native suite passed locally.
+C3 SuperMini used 1,866,720 app bytes and 46,984 static RAM bytes.
+The SDK host has different heap allocations at startup. No physical
+memory comparison was made.
+
+## Configuration, USB diagnostics and maintenance (0.1.115)
+
+Rust derives device names, validates bundled room and device labels and
+classifies stored web credentials by their existing lengths. The C++
+adapter still decodes ArduinoJson, reads and writes NVS and performs the
+physical restart. Rust interprets maintenance requests, enforces preview
+and restart timing and sequences boot reset operations. The native fake
+storage tests cover invalid confirmations and failure ordering. The
+HTTP adapter now borrows headers, paths and labels where their lifetime
+allows it and shares the Origin check across setup, dashboard and OTA.
+
+The serial parser rejects overlong and embedded-NUL commands. Rust
+serializes LH_INFO, LH_WIFI_INFO and LH_MATTER_INFO through a buffered
+sink. The 32-bit Matter snapshot uses 1,000 bytes of stack during the
+query instead of a dynamically allocated JSON document. The C++ adapter
+releases the station lock before writing. Native tests verify command
+framing, escaped names, 16 stations, empty lists, all 32 pairing-state
+combinations and short writes. No live password or factory reset test.
+
+The native suite, 19 Rust and 29 isolated Python tests passed. Chromium
+owner/maintenance and account tests passed in English and German after
+matching the mock firmware version to the isolated build. Checksums,
+ELF symbols, OTA replay and unchanged pre-app binary checks passed.
+
+| Profile | App bytes | Flash change vs 0.1.114 | Free per slot | Static RAM | RAM change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ESP32 | 1846512 | +896 | 119568 | 64060 | -64 |
+| C3 SuperMini | 1839264 | +816 | 126816 | 51576 | -64 |
+| S3 SuperMini | 1786144 | +1072 | 179936 | 60132 | -64 |
+| C6 SuperMini | 1869056 | +848 | 97024 | 52940 | -72 |
+
+The owner-approved C3 SuperMini OTA from 0.1.114 took 39.8 seconds.
+Home Wi-Fi, login, dashboard bytes and all 16 assignments matched.
+Four stations were reachable at 13.3 seconds uptime. USB returned all
+three diagnostic responses, 16 entries, four reachable and paired Matter
+with a null pairing code. A second dashboard check at 34.9 seconds showed
+9,760 bytes loop and 2,940 bytes worker minimum stack reserve with zero
+recorded allocation failures. This short check does not measure long-term
+heap behavior. No Alexa command, live reset or other board was tested.
+
+## Setup DNS, radio sequence and HTTP routes (0.1.114)
+
+AsyncUDP delivers setup packets to Rust with a 320-byte reply buffer.
+A and ANY return 192.168.4.1. Other IN types receive a negative SOA
+with a five-second minimum. The handler ignores malformed names and
+does not echo additional records. Matter mDNS is unchanged. A local
+UDP loopback harness verified 16 replies including EDNS, maximum length
+names, AAAA and HTTPS queries. Hardware captive portal testing is open.
+
+Rust orders saved, local, setup and join operations. The C++ adapter
+retains radio calls and credential erasure. Portal Origin checks avoid
+an intermediate String. Rust selects the first exact method and path
+match in the current route table. The adapter retains dispatch and
+upload callbacks. Native socket tests included both upload formats.
+
+19 Rust and 29 isolated Python tests passed, along with native tests,
+EN/DE synthetic browser checks, ELF guards, package checksums, OTA
+replay and unchanged pre-app binary checks. Static RAM was unchanged
+on all four builds. Flash comparisons use 0.1.113 on the same board.
+
+| Profile | App bytes | Saved | Free per slot | Static RAM |
+| --- | ---: | ---: | ---: | ---: |
+| ESP32 | 1845616 | 992 | 120464 | 64124 |
+| C3 SuperMini | 1838448 | 1808 | 127632 | 51640 |
+| S3 SuperMini | 1785072 | 1472 | 181008 | 60196 |
+| C6 SuperMini | 1868208 | 1584 | 97872 | 53012 |
+
+The approved C3 SuperMini home OTA took 38.7 seconds and retained
+0.1.113 in the inactive slot. Login, dashboard bytes, all 16 assignments
+and paired Matter status matched. All four real stations were reachable
+by 13.9 seconds uptime. No physical switching or mode change was tested.
+
+## Rust setup page rendering and redirects (0.1.113)
+
+Rust measures the manual form before the C++ adapter reserves its page
+buffer. The second pass may include scan options. If the remaining HTML
+does not fit, reuse the buffer without scanning again. No temporary copy
+of the escaped AP name or page-wide string replacement is required.
+Dynamic heap savings on a physical AP have not been measured.
+
+The native suite checked root host decisions, literal substitutions,
+HTML output and fallback. An ASan/UBSan adapter harness tested 500
+capacity limits, failed joins, joining refresh and HTTP 503. Chromium
+passed EN/DE checks at 320, 390 and 1280 px. All 16 Rust tests passed.
+The root dist folder contains older 0.1.75 assets and lacks the expected
+0.1.85 ZIP. All 29 Python tests passed on isolated 0.1.113 assets.
+Checksums, unchanged pre-app binaries, OTA replay and ELF checks passed
+on four profiles. Static RAM was unchanged compared with 0.1.112.
+
+| Profile | App bytes | Change | Free per slot |
+| --- | ---: | ---: | ---: |
+| ESP32 | 1846608 | +912 | 119472 |
+| C3 SuperMini | 1840256 | +672 | 125824 |
+| S3 SuperMini | 1786544 | +880 | 179536 |
+| C6 SuperMini | 1869792 | +720 | 96288 |
+
+The approved C3 SuperMini OTA from 0.1.111 completed in 38.7 seconds.
+The other slot retained 0.1.111. Home Wi-Fi, login, dashboard bytes and
+16 assignments matched. Matter was ready and paired. Four stations were
+reachable at 13.6 seconds uptime. No live setup, mode change or Matter
+switching was performed.
+
+## Rust setup Wi-Fi scan (0.1.112, local only)
+
+Rust handles scan status and bounded HTML option rendering. C++ reads
+the radio results, releases completed scans and starts the next scan.
+Native tests covered pending, failed and empty scans, escaped names,
+duplicates, the 24-result limit and append failure. A temporary host
+harness with ASan and UBSan exercised the form at 500 capacity limits
+and checked HTTP 503 when even the manual form could not fit. Chromium
+passed synthetic EN/DE portal checks at 320, 390 and 1280 px.
+
+All 16 Rust and 29 Python tests and four local package checks passed.
+Static RAM was unchanged from 0.1.111. Runtime heap usage and actual
+radio behavior remain unmeasured. No device update was performed.
+
+| Profile | App bytes | Change | Free per slot |
+| --- | ---: | ---: | ---: |
+| ESP32 | 1845696 | +544 | 120384 |
+| C3 SuperMini | 1839584 | +608 | 126496 |
+| S3 SuperMini | 1785664 | +512 | 180416 |
+| C6 SuperMini | 1869072 | +640 | 97008 |
+
+## Rust Wi-Fi startup and portal state (0.1.111)
+
+Rust owns the boot result, portal phases, join deadline, setup timeout
+and persistence order. The C++ adapter performs radio and storage calls
+and dispatches HTTP after the mutable state borrow ends. Tests include
+timer wrap, failed saves, recovery after local AP startup failure and
+an active join across the manual portal deadline.
+
+The native suite, 16 Rust tests, 29 Python tests and four package checks
+passed. A local C++ ABI harness compared 3,840 transitions and callback
+sequences. Chromium checked EN/DE setup layouts at 320, 390 and 1280 px
+with synthetic scan data. Static RAM increased by 8 bytes per profile.
+Free flash per slot was 120,928 bytes on classic ESP32, 127,104 on C3,
+180,928 on S3 and 97,648 on C6 using SuperMini variants.
+
+Approved C3 SuperMini home WLAN OTA took 38.5 seconds and retained
+0.1.110. Login, dashboard, unchanged settings, backup validation, 16
+entries and paired Matter passed. All four real stations were reachable
+by 14.8 seconds uptime. No physical portal, local AP, failed join,
+controller or other board test was performed on this build.
+
+## Rust link and GATT adapter (0.1.110)
+
+Rust parses the address, controls the connection deadline, waits seven
+connection intervals and retries HCI 0x3e once. It also tracks the service
+and characteristic selection, read fallback and security retry. Native
+glue owns GAP events, disconnect cleanup, the ATT callbacks and mbuf copies.
+No NimBLEClient is created. Keep the existing memory threshold and host.
+The native suite including the Rust/C++ mock, ASan/UBSan mock run, 16 Rust
+tests, 29 Python tests, classic/S3 Pages assembly and four package checks
+passed. The SDK-only variants also passed package checks. Their maps
+resolve GAP from libbt and contain no NimBLE-Arduino path.
+
+| Profile | App bytes | Free per slot | Static RAM | SDK-only app | SDK-only static RAM |
+|---|---:|---:|---:|---:|---:|
+| ESP32 | 1,845,328 | 120,752 | 64,116 | unavailable | unavailable |
+| C3 SuperMini | 1,838,848 | 127,232 | 51,632 | 1,866,288 | 47,048 |
+| S3 SuperMini | 1,785,280 | 180,800 | 60,188 | 1,806,912 | 55,568 |
+| C6 SuperMini | 1,868,384 | 97,696 | 53,004 | 1,887,232 | 48,948 |
+
+Only the first variant is selected. The SDK-only experiment used the
+bundled host, SDK pool/role defaults and a 512-byte contiguous memory
+threshold. All three images grew. Static RAM does not account for heap
+allocated at host startup. The C3 and S3 SDKs enable three links, the
+rebuilt C6 SDK enables one and all three include peripheral and broadcast
+roles. The classic SDK uses Bluedroid. The SDK-only builds were not flashed.
+
+The approved C3 SuperMini WLAN upload from 0.1.109 took 38.0 seconds.
+Login, dashboard, backup, 16 assignments, paired Matter and the eight
+station 1 fields matched. All four real stations were reachable at
+7.4 seconds uptime. Dashboard polling confirmed On at 16.4 seconds and
+Sleep at 3.3 seconds after their respective commands. Station 1 started
+and ended asleep. At 65.6 seconds uptime the worker minimum was 2,860
+bytes with no recorded failed allocations or BLE refusals. This short
+run does not establish a latency or stack regression. No new commissioning,
+controller, Identify, V1, remote wake or other board test was performed.
+
+## Direct NimBLE GATT operations (0.1.109)
+
+The worker uses the pinned host C API for service and characteristic
+discovery, long reads, short fallback and both write modes. A sequence
+token protects the 512-byte worker stack buffer from delayed callbacks
+after a 30-second procedure timeout. NimBLE-Arduino still owns host
+startup, shutdown, connections, security and disconnect. The linked
+NimBLEClient::getService symbol disappeared on all four targets.
+
+Compared to 0.1.108 the app saved 2,976 bytes on classic ESP32, 3,536 on
+C3, 2,944 on S3 and 3,440 on C6 (SuperMini variants). Static RAM grew
+by 8 bytes on each. All four package checks, local classic/S3 Pages
+assembly, 29 Python tests, 15 Rust tests and native checks passed.
+Mock GATT callbacks passed ASan/UBSan including late delivery, wrap,
+oversized data, secure retry and multipart reads. Approved C3 SuperMini WLAN
+OTA from 0.1.108 took 39.9 seconds. Login, dashboard, backup, 16 entries,
+four reachable stations and paired Matter passed. All eight station 1
+fields matched before and after OTA. At 76 seconds uptime the minimum
+worker stack reserve was 2,896 bytes versus 3,228 before OTA at a longer
+uptime. No failed allocations or BLE memory refusals were recorded.
+The approved station 1 test started and ended in Sleep. Identify
+completed without a reported error. The LED was not observed. Polling
+showed Booting at 3.3 seconds, confirmed On at 13.2 seconds and confirmed
+Sleep 3.3 seconds after the sleep request. Worker minimum remained at
+2,880 bytes across the cycle with zero allocation failures and BLE
+memory refusals. V1, standby and other boards remain unverified.
+
+## Ordinary read rotation (0.1.108)
+
+On 0.1.107 the first recorded attempts of test slots 14–16 eventually
+completed at 302.0, 305.2 and 308.3 seconds uptime. A priority read of
+station 4 can repeatedly move the shared cursor back to station 5.
+Track ordinary reads separately and pass a copy during recovery probes.
+
+In a ten-minute simulation with four reachable peers (1,600 ms reads)
+and twelve absent peers (3,150 ms attempts, 500 ms retry delay), the
+first complete round fell from 227.6 to 101.2 seconds. Maximum age
+for the four reachable stations stayed at 31.6 seconds in both runs.
+The timer-wrap case matched. 50,000 generated queues checked the
+shared-cursor baseline and priority invariants for an offset cursor.
+
+All four local packages, 15 Rust tests, 29 Python tests and staged
+classic/S3 Pages assembly passed. C3 static RAM stayed at 51,624 bytes.
+The app grew by 80 bytes to 1,847,104. Approved C3 SuperMini WLAN OTA
+took 38.9 seconds and retained 0.1.107. Login, dashboard, configuration,
+backup validation and paired Matter passed. One manual refresh started
+at 25.585 seconds uptime. Relative to that sample, slots 1–4 reported
+fresh values within 16.243 seconds. Slots 14–16 recorded failed attempts
+at 74.045, 77.199 and 80.353 seconds. Maximum observed gap between
+successful updates for physical peers was 35.801 seconds. All 16 slots
+completed versus about 278 seconds on 0.1.107. These are single runs
+with different starting uptimes and ongoing background polling.
+
+## BLE worker scheduling (0.1.107)
+
+The Rust scheduler borrows one row at a time under the worker lock.
+The task retains radio ownership, generation checks, queue mutation
+and memory deferral. The reference test compares 50,000 generated
+queues with the 0.1.106 selection rules, including timer wrap, read
+interval boundaries, group confirmation, recovery scan rechecks,
+manual reads, quiet mode and retry jitter.
+
+All comparisons, 15 Rust tests, 29 staged Python tests, local classic
+and S3 Pages assembly and four package checks passed. Static RAM was
+unchanged. Free bytes per slot were 114,064 on classic ESP32, 119,056
+on C3, 174,496 on S3 and 89,808 on C6 (SuperMini variants).
+
+Approved C3 SuperMini WLAN OTA took 39.1 seconds and retained 0.1.106.
+Login, dashboard, unchanged backup, 16 entries and paired Matter passed.
+One refresh at 30.8 seconds uptime produced fresh measurements for all
+four physical stations by 46.5 seconds uptime. Three manual reads were
+still queued after 94 seconds. The queue emptied by 164.4 seconds uptime,
+but slots 14–16 still had zero last_read_attempt_ms at 269.3 seconds
+uptime while 5–12 repeatedly recorded connection failures. Investigate
+retry fairness when freshness reads reset the cursor. A zero timestamp
+does not exclude an initial attempt. No switching or reset was observed.
+
+## Power and Identify transactions (0.1.106)
+
+Rust chooses the characteristic, command bytes, response flag and timing.
+The NimBLE adapter holds the client and selected characteristic for one
+synchronous transaction. V1 waits 1,000 ms even without read capability.
+V2 waits 250 ms only for readable power characteristics. Identify prefers
+an acknowledged write and skips readback. The worker retains retry policy.
+
+The 15 Rust tests include mock checks of V1 packets, V2 power and Identify
+capabilities, rejected writes and unavailable readback. The native suite,
+29 staged Python tests, local Pages assembly for classic and S3, and four
+package checks passed. The local ELF check now expects lh_gatt_write.
+The V1 encoder is called directly from Rust and no longer appears as a
+separate C3 ELF symbol. Free flash per slot was 114,464 bytes on classic
+ESP32, 119,264 on C3, 174,912 on S3 and 90,144 on C6 (SuperMini variants).
+The approved C3 SuperMini WLAN upload took 38.3 seconds and retained
+0.1.105. Login, dashboard, backup validation, 16 assignments, four
+reachable stations and paired Matter passed. Station 1 started asleep.
+Identify completed without a reported error (LED not observed). The
+dashboard API test sampled booting at 9.0 seconds, confirmed On at
+13.6 seconds and confirmed Sleep 6.6 seconds after the sleep request.
+These are polling times. V1, standby, controller commands and other
+boards remain untested on hardware for this trial.
+
+## Read-only BLE transactions (0.1.105)
+
+Rust orchestrates the synchronous connection with a 3,000 ms timeout
+and one host retry, selects the V1 or V2 read, and decodes optional
+device information. NimBLE-Arduino retains client ownership, service
+lookup, ATT reads and disconnect. The worker keeps the memory guard,
+cleanup barrier and outer retry. Write, Identify and post-write
+readback operations still use their previous implementation.
+
+The native comparison suite, 12 Rust tests, 29 staged Python tests
+and four package checks including ELF, checksums and OTA replay passed.
+Free bytes per slot were 114,096 on classic ESP32, 118,784 on C3,
+174,624 on S3 and 89,664 on C6 using SuperMini profiles for the last
+three. Static RAM was unchanged versus 0.1.104. The approved C3 SuperMini
+WLAN upload took 38.3 seconds and retained 0.1.104. Login, dashboard,
+backup validation and all 16 assignments passed after restart. At
+13.8 seconds uptime four stations were reachable and Matter was ready
+and paired. All eight station 1 information fields matched the baseline.
+No switching, Identify or controller commands were tested. Other boards
+remain unverified on hardware for this trial.
+
+## BLE discovery and retry reports (0.1.104)
+
+The existing worker already invoked ble_gap_disc directly. The four
+baseline link maps resolve ble_gap.c from NimBLE-Arduino. This trial
+moves legacy name decoding, address formatting, deduplication, capacity
+handling and retry advertisement selection to Rust. The GAP callback
+borrows reports synchronously. The worker still owns completion, fixed
+buffers and scan timing. Connection establishment and GATT are unchanged.
+
+The native and Rust callback tests passed the report flood, recovery,
+startup failure, interrupted scan and 8,192 generated payload comparisons.
+The adapter also compiled separately with the ESP-IDF GAP headers for
+C3, S3 and the rebuilt C6 SDK. These header checks do not replace the
+linked host. The classic ESP32 SDK selects Bluedroid and disables NimBLE.
+
+All four packages passed ELF, layout, checksum, socket and OTA replay
+checks. The ten Rust tests and 29 staged Python tests passed. Free
+bytes per app slot were 114,592 on classic ESP32, 119,568 on C3,
+175,072 on S3 and 90,512 on C6 using the SuperMini profiles for the
+last three. The C3 app grew by 352 bytes versus 0.1.103, with static
+RAM unchanged at 51,624 bytes. The owner-approved C3 SuperMini WLAN
+upload took 42.1 seconds and retained 0.1.103. One active scan per
+version found four distinct assigned devices with matching address-set
+digests. Login, dashboard, full settings export, 16 assignments and
+paired Matter status passed. At 40 seconds uptime the bridge reported
+four reachable devices and zero allocation failures. No switching,
+forced passive retry or physical testing on other chips took place.
+
+## Local dashboard transfer trial (0.1.103)
+
+During Local Mode on C3 SuperMini 0.1.102 the USB trace showed an
+incomplete dashboard response with zero allocation failures and at least
+49,140 bytes of contiguous DMA memory sampled. The following response
+completed all 30,509 bytes in 502 ms and compact status succeeded.
+Uptime continued increasing. The original trace lacked the socket error
+and deadline reason, so the cause remains unconfirmed.
+
+Only full dashboard responses on the local AP have a longer retry window.
+A simulated three-second pause succeeds under the new limits. Tests cover
+five seconds without progress, ten seconds total, immediate peer closure,
+a permanent socket error and a disconnected socket pair. The earlier
+deadlines still apply to the API, setup and home network.
+
+The C3 SuperMini package passed replay and layout checks with 119,920
+bytes free per slot. The approved WLAN transfer took 44.5 seconds and
+retained 0.1.102. Login and configuration export matched. Five repeated
+home-network GETs and subsequent status requests passed on both versions.
+Some 0.1.103 responses took over nine seconds to return headers. All
+five status samples showed four reachable stations among 16, paired
+Matter and no reported allocation failures. The device stayed on home
+Wi-Fi during the automated checks. The owner subsequently confirmed
+that the Local Mode dashboard, Wi-Fi scan and reconnection worked on
+the C3 SuperMini running 0.1.103. The original interruption did not
+recur during that retest. Its cause remains unconfirmed.
+
+## Rust OTA receiver and setup trials (0.1.101–0.1.102)
+
+The approved 0.1.101 C3 SuperMini update isolated the version change.
+The Rust receiver on 0.1.100 accepted 1,907,008 package bytes in 42.1 s.
+The inactive slot reported 0.1.100. Password login, exact dashboard,
+unchanged settings export, restore validation without applying it,
+16 assignments, four reachable stations and paired Matter passed.
+After 25 seconds the minimum loop and BLE stack reserves were 9,880
+and 3,336 bytes. The sample reported zero failed allocations.
+
+0.1.102 removes WiFiManager and Arduino WebServer. The Rust HTTP
+receiver handles setup and normal requests with separate boot-time
+route sets. Rust validates form fields and decides the next action
+for connection, retry, save and timeout. The C++ adapter owns the
+Wi-Fi driver, captive DNS, HTML, scanning and persistence.
+
+| Profile | App bytes | Slot free | Flash saved vs 0.1.100 | Static RAM | Static RAM saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Classic ESP32 | 1,850,960 | 115,120 | 53,280 | 64,100 | 1,056 |
+| C3 SuperMini | 1,845,824 | 120,256 | 61,120 | 51,624 | 1,072 |
+| S3 SuperMini | 1,790,496 | 175,584 | 54,272 | 60,172 | 1,088 |
+| C6 SuperMini | 1,874,832 | 91,248 | 57,984 | 52,996 | 1,072 |
+
+All four packages passed ELF, socket, OTA replay, checksum and layout
+checks. The complete native suite, ten Rust tests and 29 Python tests
+passed with isolated trial artifacts. Chromium passed synthetic EN/DE
+portal checks at 320, 390 and 1280 px on retry after a screenshot error.
+The real setup AP, captive redirect, credential changes, Local Mode and
+fallback after a failed home connection still require hardware tests.
+
+The approved C3 SuperMini 0.1.102 OTA took 38.6 seconds. The previous
+slot reported 0.1.101. Home Wi-Fi reconnected and the same login, export,
+backup dry run and dashboard checks passed. All 16 assignments persisted,
+four were reachable at 14 seconds and Matter remained ready and paired.
+No controller commands or manual network changes were made.
+
+Six status reads three seconds apart on each version reported median
+free heap of 29,584 bytes on 0.1.101 and 28,608 bytes on 0.1.102.
+The corresponding median largest DMA blocks were 14,324 and 18,420
+bytes. Neither interval showed allocation failures. Different uptimes
+and BLE activity limit comparisons. Static RAM savings do not establish
+a runtime heap gain.
+
+## Isolated storage, OTA and dashboard trial (0.1.100)
+
+The Rust NVS adapter preserves the typed U8, U16, U32 and string records
+used by the application and endpoint registry. The original factory-reset
+sequence, station configuration writer with phase diagnostics, and Matter
+fabric blob operations continue to use ESP-IDF directly. The OTA receiver
+uses sequential ESP-IDF writes on every target. Boot selection still
+requires a complete authenticated request, package checks and SDK image
+validation. Setup remains on WiFiManager with its updater disabled.
+
+The dashboard accepts one HTTP/1.x request per socket. Rust parses the
+request and selected headers, controls GET and POST framing and streams
+the body in fragments of up to 512 bytes. C++ owns TCP, route bindings,
+authorization, response headers, BLE scheduling and the Matter pump.
+Header sections are limited to 8192 bytes and lines to 1023 bytes.
+Ordinary bodies are limited to 8192 bytes. Firmware uploads need a
+Content-Length and either the C3 raw format or a single multipart
+firmware field. Chunked request encoding is rejected.
+
+Host tests cover typed reads, failed writes and commits, HTTP framing,
+credential clearing between connections, both upload formats, short
+reads, invalid delimiters and truncation. The native socket test also
+accepts a package path to compare each received file byte for byte.
+
+| Profile | App bytes | Free per slot | Static RAM bytes |
+| --- | ---: | ---: | ---: |
+| Classic ESP32 | 1,904,240 | 61,840 | 65,156 |
+| C3 SuperMini | 1,906,944 | 59,136 | 52,696 |
+| S3 SuperMini | 1,844,768 | 121,312 | 61,260 |
+| C6 SuperMini | 1,932,816 | 33,264 | 54,068 |
+
+All four packages passed checksum, pre-app layout, linked symbol,
+socket and OTA replay checks. The eight Rust release tests and integrated
+host tests passed. The root artifact tests initially picked up stale
+0.1.75 packages. All 29 Python tests passed in isolated staging with
+the trial version expectation and a two-profile local Pages assembly.
+
+The first C3 SuperMini upload disconnected after at least 1,573,120
+bytes. The running 0.1.99 retained its uptime and configuration. A retry
+at 5 ms per 256 bytes succeeded in 39.7 seconds. After OTA and again
+after one unchanged save, the dashboard matched the build, password login
+worked, the exported settings digest matched and import validation passed
+without applying a backup. The previous slot reported 0.1.99. Four stations
+were reachable by 14.6 and 13.6 seconds uptime respectively. Matter was
+ready and paired. At 27.9 seconds after the save, stack minima were
+9,880 and 3,464 bytes and allocation failure and BLE refusal counts were
+zero. These are short samples. No physical commands, remembered-session
+test or second OTA through the new receiver were performed. Other boards
+still require hardware verification.
+
+## Rust migration boundaries and C3 verification (0.1.99)
+
+The local trial covers the following portions of steps 12 through 18.
+
+| Area | Rust now handles | Remaining adapter and hardware work |
+| --- | --- | --- |
+| Backup | Complete JSON output and local ID matching by MAC, BSID and unassigned name | ArduinoJson input, confirmation, registry and NVS commit |
+| Web login | Username validation, cookie scanning, session expiry and attempt limit | Password hashing, comparison, token storage, cookies and revocation |
+| Wi-Fi | Stored mode decoding and precedence of one-shot setup over local and home | WiFiManager, credentials, AP, STA and event callbacks |
+| OTA | Package header, image signature bytes, chip and flash checks, slot version syntax | Digest, SDK image verification, board marker matching, partition writes and boot selection |
+| HTTP | Bounded response write loop, deadlines, retry and disconnect decisions | WebServer request parsing, routes, sockets, DMA guard and Matter pump |
+| BLE | V1 command bytes and echo decoding, V2 measured power and target confirmation | NimBLE scan, connection, GATT, worker and scheduling |
+| Arduino removal | The new runtime logic uses core and builds independently on the host | The actual application still requires Arduino and its libraries |
+
+Run `bash test/check_rs_config.sh` for the integrated host suites. Tests
+include rollover of the login limit and session TTL, multiple cookies,
+backup identity and rendering, failed writes, mode precedence and
+OTA target mismatches including both S3 flash sizes. Eight Rust release
+tests passed. All four packages passed native and Rust-backed
+OTA replay with SHA-256, corruption and truncation checks.
+
+| Target | App bytes | Free per slot | Static RAM bytes |
+| --- | ---: | ---: | ---: |
+| ESP32 | 1,903,152 | 62,928 | 64,708 |
+| C3 SuperMini | 1,906,064 | 60,016 | 52,264 |
+| S3 SuperMini | 1,843,040 | 123,040 | 60,812 |
+| C6 SuperMini | 1,930,656 | 35,424 | 53,612 |
+
+The approved C3 SuperMini WLAN upload from 0.1.98 took 54.4 seconds.
+The inactive slot identified 0.1.98. Login, dashboard and configuration
+matched. The backup passed import validation with confirm=false and the
+subsequent export matched. At 25.1 seconds uptime all 16 entries were
+present, four stations were reachable and Matter reported ready and
+paired. There were zero reported allocation failures in the short check.
+A follow-up at 171 seconds confirmed the same status, dashboard
+and configuration with zero failed allocations.
+No live restore, credential changes, controller commands, physical GPIO,
+mode change or second OTA using the new receiver was performed.
+
+Before removing Arduino, a separate ESP-IDF boot target must supply the
+entry point, task and watchdog setup, USB serial and board initialization.
+The current build still stages NimBLE-Arduino and WiFiManager and uses
+Arduino WebServer, Preferences and Update. Retain the current image until
+the replacement boots and verifies both OTA directions, setup and recovery,
+BLE control and existing Matter fabrics on hardware.
+
+## GPIO and Remote Mode trial (0.1.98)
+
+Rust parses button actions, validates bindings against board-specific
+pin masks, debounces normal inputs and interprets wake gestures. C++
+still samples pins, sets up wake sources, handles deep sleep, dispatches
+BLE commands and persists settings. The native reference remains available
+without LH_RUST_CONFIG.
+
+Run `bash test/check_rs_config.sh` to compare 40,000 binding combinations
+and 40,960 five-sample sequences per pin policy. All eleven variants
+matched the C++ reference, including counter rollover. The GPIO tests
+also check startup holds, bounce, aborted chords and five-second exit.
+Eight Rust release tests passed. These simulations do not verify electrical
+behavior, hardware wake sources or physical button commands.
+
+The C3 and C6 SuperMini packages grew 256 and 320 bytes respectively
+with unchanged static RAM. The first C3 WLAN upload disconnected.
+The approved retry at 7 ms per 256 bytes took 54.5 s and retained
+0.1.97. Login, dashboard and the full parsed backup including buttons
+matched. At 13.3 s uptime four of 16 stations were reachable and Matter
+was ready and paired. No station was switched or Remote Mode activated.
+
+## Station persistence and save responses (0.1.97)
+
+Rust serializes the standard station record, save response and station
+arrays appended to bundled settings. C++ retains the bundled header,
+endpoint registry, buffer allocation, NVS writes and commit. Run
+`bash test/check_rs_config.sh` to compare all 68 records (0–16 entries
+in four modes), count and output lengths, and exercise short writes.
+These checks and eight Rust tests passed. C3 and C6 SuperMini packages
+have 61,600 and 37,200 free bytes per slot, respectively. Relative to
+0.1.96 the C3 app size was unchanged and C6 grew 32 bytes. Static RAM
+was unchanged on both.
+
+The approved C3 WLAN upload took 45.1 s and retained 0.1.96. One
+2,312-byte allocation failure was observed before the save. The single
+approved unchanged save returned all 16 submitted rows and restarted
+the bridge. The full parsed backup matched the pre-update snapshot
+before and after that save. Login and dashboard checks passed after
+both restarts. At 13.4 s after the second restart four stations were
+reachable, Matter was ready and paired and allocation failures were
+zero. No controller commands or C6 hardware tests were performed.
+
+## Station fields and duplicates (0.1.96)
+
+Rust fills staged station records and checks input IDs, persistent IDs,
+normalized MACs, V1 BSIDs and names in the prior order. C++ decodes
+ArduinoJson types and retains storage and endpoint ownership. The native
+and Rust routes agreed across 1,920 combinations of stored fields,
+validation failures and counters. Eight Rust tests passed. Both SuperMini
+packages grew by 384 bytes, leaving 61,600 bytes per C3 slot and 37,232
+per C6 slot. Static RAM was unchanged.
+
+The approved C3 OTA took 48.2 s and retained 0.1.95. Login, configuration
+digest and dashboard bytes matched. At 13.5 s uptime the bridge reported
+16 entries, four reachable, paired Matter and one failed 2,312-byte
+allocation. Before OTA, 0.1.95 had recorded 38 failed allocations over
+36.8 hours. These samples do not establish a change in failure rate.
+No live station edits, controller commands or C6 hardware tests ran.
+
+## Station slot and identity allocation (0.1.95)
+
+Rust reserves retained slots and selects the lowest free slot using a
+16-bit mask. It validates persistent IDs, skips retired group ID 5 and
+advances the staging counter during creation and restore. C++ retains
+JSON decoding, lookup of existing identities, duplicate checks, endpoint
+registration and persistence. The native C++ implementation remains
+available without LH_RUST_CONFIG.
+
+The host suite covered all 65,536 occupancy masks, 300 counter and
+identity combinations, legacy restore and endpoint regression cases.
+Eight Rust tests and both SuperMini package checks passed. C3 gained
+144 app bytes (61,984 free) and C6 gained 176 (37,616 free) relative
+to 0.1.94. Static RAM was unchanged. The smaller local occupancy mask
+does not establish a reduction in peak stack use.
+
+The approved C3 upload disconnected at 8 ms per 256-byte block. A retry
+at 5 ms succeeded in 39.4 s, retaining 0.1.94. Password login, dashboard
+bytes and the assignment digest matched. At 12.1 s uptime the bridge
+reported 16 entries, four reachable and Matter ready and paired.
+No live assignment edits, controller commands or C6 hardware tests ran.
+
+## Power parser size trial (0.1.94)
+
+The ArduinoJson fallback now takes the existing String by reference.
+The Rust parser bounds decimal accumulation and checks the closing quote
+at the exact string boundary. Previously a raw tab, LF or CR before the
+quote could be skipped, allowing malformed group requests. Native tests
+reject all three cases without queueing, plus an 8,160-digit station ID.
+In 30,687 host comparisons against 0.1.93, 12 malformed inputs took the
+compatibility path instead of returning a field error directly. A separate
+group request with a trailing raw tab was accepted by the old Rust parser
+and rejected by the new integrated route. Eight Rust tests passed.
+
+Both SuperMini packages passed. C3 saved 1,504 bytes (62,128 free per
+slot) and C6 saved 1,408 (37,792 free) relative to 0.1.93. Static RAM
+remained 52,272 and 53,620 bytes respectively.
+
+The approved C3 upload disconnected with 512-byte writes. The retry
+with 256-byte writes at 8 ms intervals succeeded in 61.9 s. The previous
+slot reported 0.1.93. Login, dashboard, configuration and both HTTP 400
+responses matched. At 27.9 s uptime four of 16 entries were reachable,
+Matter reported ready and paired and allocation failures were zero.
+No actual switching, controller command or C6 hardware test was performed.
+
+## Rust power request parsing (0.1.93)
+
+Rust reads ordinary dashboard power requests directly from the HTTP body.
+Extended objects, escaped strings and unsupported value types can still
+enter ArduinoJson. The direct path rejects duplicate command fields and
+trailing data. The adapter rejects raw NUL and the fallback rejects the
+literal backslash-u0000 sequence. The fallback retains ArduinoJson's
+other parsing rules. No other request parser changed.
+
+Native tests cover both key orders, group and single-station plans,
+oversize requests, malformed input, the compatibility path and the
+existing 144 state/station combinations. Eight Rust tests passed.
+Compared with 0.1.92 the C3 SuperMini app grew 2,656 bytes (60,624 free)
+and C6 SuperMini grew 2,544 bytes (36,384 free). Static RAM was unchanged
+at 52,272 and 53,620 bytes respectively. Neither number measures peak
+stack use. Both packages passed local verification.
+
+The approved C3 SuperMini WLAN upload took 54 s and retained 0.1.92.
+Login, dashboard bytes and the configuration digest matched. Four of
+16 entries were reachable by 12.1 s uptime. Invalid state and station 17
+returned the expected HTTP 400 bodies and lengths. At 28.8 s uptime
+Matter was ready and paired, with zero allocation failures and BLE
+memory refusals. No physical switching or C6 hardware test was performed.
+
+## Rust API replies (0.1.92)
+
+The shared error and simple acceptance paths serialize into a 128-byte
+buffer before committing the response. Larger replies use HTTP 500 and
+OUT_OF_MEMORY. Native tests compare ArduinoJson escaping, exact fit,
+overflow and a short socket write. Eight Rust tests passed. Both SuperMini
+packages grew by 384 bytes with unchanged static RAM, leaving 63,280
+bytes per C3 slot and 38,928 per C6 slot.
+
+The approved C3 OTA took 53.7 s and retained 0.1.91. Login, dashboard and
+configuration matched. The device returned the expected HTTP 400 bodies
+for invalid state and station 17 and HTTP 202 for refresh. Lengths were
+25, 27 and 17 bytes respectively with no-store and UTF-8 JSON headers.
+At 29.3 s uptime all 16 entries persisted, four stations were reachable,
+Matter reported ready and paired and allocation failures were zero.
+No switching, commissioning, long-term or C6 hardware test was performed.
+
+## Rust command planning trial (0.1.91)
+
+Run `bash test/check_rs_config.sh` to compare power parsing, scan scheduling
+and refresh flags against the previous behavior. The native tests exercise
+all 65,536 station occupancy masks and all 16 scan flag combinations.
+Only the explicit string `all` selects a group. Invalid power requests must
+fail before queueing. The C++ adapter retains authentication, JSON parsing,
+locking, BLE dispatch and response delivery.
+
+Eight Rust release tests and both SuperMini package checks passed.
+Compared with the local status API build without timing probes, app and
+static RAM sizes stayed unchanged.
+
+| SuperMini | App bytes | Free per slot | Static RAM bytes |
+| --- | ---: | ---: | ---: |
+| C3 | 1,902,416 | 63,664 | 52,272 |
+| C6 | 1,926,768 | 39,312 | 53,620 |
+
+The approved C3 WLAN upload took 53.4 s and retained 0.1.89 in the other
+slot. Password login, dashboard bytes and the configuration digest matched.
+All 16 entries persisted. Four stations were reachable at 15.8 s uptime.
+Invalid state and station 17 returned HTTP 400 with the expected errors.
+Refresh and scan each returned HTTP 202. The scan completed with four
+discoveries. At 50.9 s uptime four stations were reachable, Matter was
+ready and paired, and allocation failures and BLE memory refusals were
+zero. Loop and BLE stack minima were 9,468 and 3,384 bytes. This short
+check does not establish long-term HTTP reliability. Physical switching,
+controller operation and C6 hardware validation remain open.
+
+## GET /api/status Rust trial
+
+The isolated C3 SuperMini 0.1.90 trial allowed one early 12 ms pause
+per large paced status write below 4,608 DMA bytes, at most four per
+response. The 2,048-byte guard stayed active. Native timing, deadline
+and sanitizer checks passed. The first WLAN upload disconnected. A
+retry at 14 ms per 512 bytes succeeded in 53.6 s. Both 43-request
+runs retained four reachable stations and paired Matter. From 0.1.89
+to 0.1.90 the 21 full responses went from 282 to 637 ms median and
+6 to 11 gaps over 175 ms. The latter run had 54 early waits and 183
+guard waits in traced chunks versus 116 guard waits previously. Failed
+2,312-byte attempts rose from 12 to 83, loop minimum fell from 7,016 to
+2,584 bytes. Compact responses also slowed despite no direct early waits.
+The comparison does not isolate radio conditions. Do not adopt this trial.
+
+The approved slot switch back to 0.1.89 preserved login, configuration
+digest and dashboard. One compact response ended after 2,816 of 4,551
+bytes. Three subsequent reads returned all 16 entries, four reachable
+and ready, paired Matter. The final sample had 23 allocation failures.
+
+The 0.1.88 client TCP follow-up saw a 296 ms gap after 6,144 bytes
+without out-of-order TCP segments. The owner-approved isolated 0.1.89
+C3 SuperMini WLAN OTA took 30.7 s and retained 0.1.88. Password login,
+dashboard and configuration digest matched. The diagnostic added 96
+bytes static RAM. Compact authenticated memory responses carried timing
+data from the preceding full response in headers. The production tree
+does not include these probes.
+
+All 43 requests at three-second intervals passed with 16 entries,
+four reachable and paired Matter. Of 21 full responses, four paused
+296–298 ms before chunk nine. At that chunk the largest contiguous DMA
+block fell to 980–1,332 bytes. The 2,048-byte guard deferred each write
+23 times with 12 ms pauses. The write phase took 283–286 ms including
+these waits. No send errors or partial writes occurred there. Initial
+Matter polling took 1–2 ms. In all four cases one 2,312-byte allocation
+failure was counted before chunk seven. The cause of the memory pressure
+is unresolved. One more stall before chunk eight had the same guard
+pattern. A sixth before chunk twelve lay outside the four traced chunks.
+The run ended with 12 failed 2,312-byte attempts and six DMA failures.
+Do not infer a fixed chunk boundary or lower the guard from these results.
+
+Read-only C3 SuperMini 0.1.88 follow-up. At three-second intervals,
+time TCP connect, HTTP headers and body separately. Alternate compact
+and detailed authenticated GETs with discovery off. All 42 returned
+16 entries and paired, ready Matter. Seven of 20 detailed bodies paused
+for 296–302 ms after 6,144 bytes (eight 768-byte chunks). The other
+13 detailed bodies took about 180 ms total for the body alone. In the
+first series the four stalled transfers each preceded an increase of
+one in both the 2,312-byte and during-HTTP failure counters. The second
+series included one stall in four detailed requests without diagnostics
+and two in four with diagnostics. Its counters span adjacent requests
+when memory fields are omitted. No DMA failures or BLE refusals appeared.
+Client receive gaps do not identify the allocating task or distinguish
+device-side retries from TCP loss. Next compare send timing, short
+writes, retry reasons and DMA guard waits around chunks eight and nine.
+
+The local builds retain the comparison version label. The production
+handler was exercised with deterministic host doubles for HTTP, board
+state and counters. All 81 combinations per target (C3 and C6) matched
+the preceding row-only handler byte for byte. The host test also checks
+authentication gating, response length, cache policy, optional diagnostics
+and connection close on write failure. The 64-bit host snapshot needs
+2,048 bytes due to pointer alignment. C3 retains its 1,920-byte bound.
+
+Both packages passed checksum, ELF symbol, pre-app segment, USB/OTA
+payload and receiver checks. Eight Rust tests passed. Compared with
+the row-only builds, the C3 SuperMini app shrank by 848 bytes to
+1,902,416. The C6 SuperMini app grew by 992 bytes to 1,926,768.
+Static RAM stayed at 52,272 and 53,620 bytes respectively. The C3
+handler prologue reserved 3,456 bytes instead of 4,208. The C6 local
+frame decreased from 1,504 to 864 bytes with the same register helper.
+These differences exclude nested calls. Measure the stack low-water
+mark on hardware before inferring runtime headroom.
+
+The owner-approved C3 SuperMini 0.1.88 WLAN OTA took 34 s, preserving
+0.1.87 as the previous slot. The versioned app leaves 63,648 bytes.
+Password login, dashboard bytes and the configuration digest matched.
+Compare the 13-request runs at 17–53 s uptime on both versions. From
+0.1.87 to 0.1.88 the loop minimum rose from 8,548 to 9,464 bytes and
+worker minimum from 3,384 to 3,464. Median compact/full HTTP times
+went from 310/252.5 to 367/437 ms. The latter run had one failed
+2,312-byte allocation. A separate 0.1.87 run at 634–670 s uptime
+had five such failures and a 7,016-byte loop minimum. All requests
+returned 16 entries, four reachable stations and ready, paired Matter.
+A second 0.1.88 run at 57–93 s uptime completed all 13 requests
+with four reachable stations and paired Matter. Compact/full medians
+were 363/567 ms, loop minimum fell to 7,016 bytes and nine more
+2,312-byte allocations failed. No DMA failures or BLE refusals were
+reported. Investigate latency before adoption.
+
+## Rust status row trial
+
+Compare against the configuration-only builds with the same version
+label and mDNS settings. C3 SuperMini grew from 1,902,032 to 1,903,264
+app bytes and C6 SuperMini from 1,924,352 to 1,925,776. Static RAM
+remained 52,272 and 53,620 bytes respectively. Both linked the two
+Rust status entry points, matched pre-app segments and passed checksums,
+USB/OTA equality and receiver replay.
+
+Run `bash test/check_rs_config.sh` to compare 144 responses with the
+ArduinoJson reference at 1, 256 and 768-byte chunk sizes. Include V1
+BSIDs, V2 state labels, pending requests, empty/sparse/full snapshots,
+discovery, escaped strings, signed limits and timer wrap. All matched.
+360 short writes stopped at the failing call. The native C++ vector
+harness passed ASan/UBSan with a normal Rust archive. Eight Rust tests
+passed. This does not measure stack use across the Rust-to-C++ write
+callback when a real socket stalls and the Matter runtime runs.
+
+The isolated C3 SuperMini 0.1.87 package passed the same checks with
+1,903,264 app bytes. The device baseline on 0.1.86 used 13 authenticated
+status requests three seconds apart, alternating compact and detailed
+responses starting with compact, with discovery omitted. All 16 entries,
+four reachable stations and paired Matter persisted throughout. At 543–579
+seconds uptime the loop stack low-water mark fell from 6,968 to 6,276
+bytes. Worker minimum was 3,336 bytes. Allocation and BLE refusal counters
+remained zero. Stack low-water marks include activity since boot.
+
+The owner-approved 0.1.87 C3 SuperMini WLAN OTA succeeded in 31.5 s
+and retained 0.1.86 in the previous slot. Password login, dashboard
+bytes and configuration digest matched. Four stations were reachable
+at 15.845 s uptime. The same 13 requests at 17–53 s uptime returned
+matching station keys and 16 entries, four reachable and Matter paired
+and ready throughout. Loop and worker minima were 8,548 and 3,384 bytes.
+Allocation and BLE refusal counters stayed zero. Median compact/full
+latency was 310/252.5 ms versus 358/274 ms on 0.1.86. Different uptimes
+and short samples preclude attributing the differences to Rust alone.
+
+## Rust configuration trial after 0.1.85
+
+The local trial retains the 0.1.85 label. Compare against the same source
+with unified mDNS and C++ validators. The C6 SuperMini app stayed at
+1,924,352 bytes and static RAM at 53,620 bytes. The C3 SuperMini app went
+from 1,902,096 to 1,902,032 bytes with static RAM unchanged at 52,272.
+Both ELFs contain all five Rust validators. Pre-app segments matched and
+checksums, USB/OTA payload equality and OTA receiver replay passed.
+
+Run `bash test/check_rs_config.sh` with the ESP Rust toolchain installed.
+Compare hostname, room and station labels, MAC normalization and V1 BSID
+parsing against C++ on byte pairs, boundary lengths, byte substitutions
+and UTF-8 cases. Check successful MAC output including in-place conversion,
+and BSID output on success and failure. Invalid MAC output is unspecified.
+The comparison, four native integration suites and eight Rust tests passed.
+
+The isolated C3 SuperMini 0.1.86 WLAN update from 0.1.84 passed. The
+1,902,032-byte app leaves 64,048 bytes per slot. Password login, exact
+dashboard and the digest of station fields, hostname and room matched.
+At 9.8 seconds uptime four stations were reachable and Matter reported
+ready and paired. Remembered login and controller commands remain untested.
+
+C6 hardware pending. Before release, use a distinct trial version and obtain
+approval for a C6 WLAN OTA. Verify saved Wi-Fi, remembered browser session,
+password login, station identities and control via the existing Matter
+fabric. Avoid rewriting the configuration during the persistence check.
+
+## C3 mDNS hardware checklist after 0.1.85
+
+The 0.1.84 home-network check covered running Matter only. The 0.1.85
+release source still uses Espressif recovery on C3. Record board, build,
+uptime, network mode and Matter error for each run. Obtain approval before
+device changes. Preserve the saved network, credentials and pairing.
+
+- [ ] Local Mode. Join the bridge AP. Check HTTP by IP at 192.168.4.1,
+  then query the current hostname via multicast DNS on the AP interface.
+  Expect that address, an HTTP service on port 80 and a usable dashboard
+  via the real .local URL. Repeat after reconnecting.
+- [ ] Matter startup failure. Use a separate diagnostic build that fails
+  after opening Matter sockets. Confirm the startup error, then check
+  HTTP by LAN IP and hostname. Verify that recovery advertises _http._tcp
+  without any Matter services. Restore normal startup and verify the
+  saved pairing and operational Matter discovery.
+
+If HTTP by IP works, compare direct multicast responses on the active
+interface with the client resolver. A valid reply with a failed browser
+lookup suggests a client or network issue. If there is no reply, inspect
+socket cleanup, multicast membership and the largest free heap block
+around recovery startup (3,040 bytes requested in the C3 trial).
+Do not count a forced DNS override as a successful hostname test.
+
 ## LH-Bridge 0.1.52: dashboard, group commands and WebFlasher
 
 The owner-authorized WLAN OTA installed 0.1.52 on the C3 SuperMini

@@ -1,0 +1,9 @@
+{
+  "version": "0.1.129",
+  "entries": [
+    {"tag":"change","en":"The bridge now runs on ESP-IDF with Rust handling the setup portal, web requests and Bluetooth scheduling.","de":"Die Bridge läuft jetzt auf ESP-IDF. Rust steuert das Einrichtungsportal, Webanfragen und die Reihenfolge der Bluetooth-Aufträge."},
+    {"tag":"fix","en":"Background checks rotate across all 16 stations even when some devices are unreachable.","de":"Die Bridge prüft alle 16 Stationen reihum, auch wenn einzelne Geräte nicht erreichbar sind."},
+    {"tag":"change","en":"The dashboard has more time to load over a slow Local Mode connection.","de":"Im lokalen WLAN-Modus hat das Dashboard bei langsamen Verbindungen mehr Zeit zum Laden."},
+    {"tag":"change","en":"Wi-Fi updates verify the upload session again before activating the new firmware.","de":"Bei WLAN-Updates prüft die Bridge die Sitzung vor dem Aktivieren der neuen Firmware erneut."}
+  ]
+}

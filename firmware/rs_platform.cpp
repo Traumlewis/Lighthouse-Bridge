@@ -1,7 +1,14 @@
 // ESP-IDF transport and NVS only. No Matter C++/CHIP stack is linked.
+#ifdef LH_NATIVE_IDF
+#include "idf_bridge.h"
+#else
 #include <Arduino.h>
+#endif
+#ifdef LH_NATIVE_IDF
+#include "idf_bridge.h"
+#else
 #include <WiFi.h>
-#include <Preferences.h>
+#endif
 #include <esp_timer.h>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
@@ -111,7 +118,6 @@ extern "C" bool lh_rs_net(NetInfo* out) {
   for(unsigned i=0;i<out->ipv6_count;++i) memcpy(out->ip6[i],addresses[i].addr,16);
   return true;
 }
-#if !defined(CONFIG_IDF_TARGET_ESP32C3)
 extern "C" bool lh_rs_recovery_net(NetInfo* out, bool local) {
   if (!local) return lh_rs_net(out);
   *out={};
@@ -127,7 +133,6 @@ extern "C" bool lh_rs_recovery_net(NetInfo* out, bool local) {
   out->connected=true;
   return true;
 }
-#endif
 extern "C" int lh_rs_socket(uint16_t port,const uint8_t* ip4,uint32_t interface) {
   int fd=socket(AF_INET6,SOCK_DGRAM,IPPROTO_UDP); if(fd<0) return -1;
   int yes=1,no=0; setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
@@ -169,11 +174,9 @@ extern "C" int lh_rs_send(int fd,const uint8_t* data,size_t size,const WireAddr*
 extern "C" bool lh_rs_multicast(int fd,bool join,const uint8_t* group,uint32_t interface) {
   if(group[10]==0xff && group[11]==0xff) {
     ip_mreq req{};memcpy(&req.imr_multiaddr,group+12,4);req.imr_interface.s_addr=WiFi.localIP();
-#if !defined(CONFIG_IDF_TARGET_ESP32C3)
     auto* ap=esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
     if (ap && esp_netif_get_netif_impl_index(ap)==static_cast<int>(interface))
       req.imr_interface.s_addr=WiFi.softAPIP();
-#endif
     return setsockopt(fd,IPPROTO_IP,join?IP_ADD_MEMBERSHIP:IP_DROP_MEMBERSHIP,&req,sizeof(req))==0;
   }
   ipv6_mreq req{};memcpy(&req.ipv6mr_multiaddr,group,16);req.ipv6mr_interface=interface;

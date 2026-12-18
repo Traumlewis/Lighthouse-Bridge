@@ -5,7 +5,15 @@ namespace bridge {
 struct LegacyDashboard { const char* version; const char* etag; };
 struct SlotVersion { char text[18] = {}; }; // Up to three five-digit numbers.
 
+#ifdef LH_RUST_CONFIG
+extern "C" bool lh_slot_chunk(const uint8_t*, size_t, const char*, const LegacyDashboard*,
+                              size_t, SlotVersion*, bool*, const char**);
+extern "C" bool lh_slot_version(const char*);
+#endif
 inline bool slotVersionValid(const char* value) {
+#ifdef LH_RUST_CONFIG
+  return lh_slot_version(value);
+#else
   for (int field = 0; field < 3; ++field) {
     unsigned digits = 0;
     while (*value >= '0' && *value <= '9') {
@@ -15,6 +23,7 @@ inline bool slotVersionValid(const char* value) {
     if (!digits || *value++ != (field == 2 ? '\0' : '.')) return false;
   }
   return true;
+#endif
 }
 
 // The SDK app descriptor contains the Arduino SDK revision. Look only in
@@ -32,6 +41,9 @@ bool readSlotVersion(Read read, uint32_t length, const char* prefix,
     const unsigned size = length - pos < sizeof(bytes) ? length - pos : sizeof(bytes);
     if (!read(pos, bytes, size)) return false;
     if (!pos && (!classicEsp32Image(bytes) || bytes[23] != 1)) return false;
+#ifdef LH_RUST_CONFIG
+    if (!lh_slot_chunk(bytes, size, prefix, legacy, N, &version, &product, &oldVersion)) return false;
+#else
     for (unsigned i = 0; i < size && i < step; ++i) {
       const auto* p = reinterpret_cast<const char*>(bytes + i);
       const unsigned left = size - i;
@@ -48,6 +60,7 @@ bool readSlotVersion(Read read, uint32_t length, const char* prefix,
           if (!memcmp(p + 1, entry.etag, 64)) oldVersion = entry.version;
       }
     }
+#endif
   }
   if (!version.text[0] && oldVersion && slotVersionValid(oldVersion)) strcpy(version.text,oldVersion);
   return product && version.text[0];

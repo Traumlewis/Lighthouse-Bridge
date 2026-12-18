@@ -2,7 +2,7 @@
 
 Control up to 16 Lighthouse V1 and V2 base stations over Bluetooth from
 a local dashboard, a local HTTP API, or a Matter controller. The bridge
-uses the Rust rs-matter stack and presents stations as individual Matter lights.
+runs on ESP-IDF with NimBLE and Rust rs-matter. Each station appears as an individual Matter light.
 
 [**Open the WebFlasher →**](https://traumlewis.github.io/Lighthouse-Bridge/) ·
 [Setup guide](docs/WEBFLASHER.md) · [Version history](VERSION.md)

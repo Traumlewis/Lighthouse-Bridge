@@ -61,7 +61,7 @@ void runRemoteMode() {
   if (gesture == RemoteGesture::First || gesture == RemoteGesture::Second) {
     const auto action = gpioButtons[gesture == RemoteGesture::First ? 0 : 1].action;
     remoteOnly = true;
-    const bool bleStarted = loadStations() && NimBLEDevice::init("Lighthouse Bridge");
+    const bool bleStarted = loadStations() && bridgeBle::init("Lighthouse Bridge");
     if (bleStarted &&
         xTaskCreatePinnedToCore(bleWorker, "lighthouse-ble", 8192, nullptr, 1, nullptr, 0) == pdPASS) {
       bleWorkerAvailable = true;
@@ -83,7 +83,7 @@ void runRemoteMode() {
     } else {
       Serial.println("REMOTE_BLE_INIT_FAILED");
     }
-    if (bleStarted && !NimBLEDevice::deinit(false)) Serial.println("REMOTE_BLE_STOP_FAILED");
+    if (bleStarted && !bridgeBle::deinit()) Serial.println("REMOTE_BLE_STOP_FAILED");
   }
   if (!leave && armRemoteWake()) {
     // Wait for stable release so a held input cannot cause a wake loop.
@@ -106,7 +106,9 @@ void runRemoteMode() {
 
 void configureRemoteRoutes() {
   server.on("/api/remote", HTTP_POST, [] {
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     StaticJsonDocument<96> doc;
     if (!readBody(doc)) return;
     if (doc.size() != 1 || !doc["confirm"].is<bool>() || !doc["confirm"].as<bool>()) {
@@ -136,8 +138,11 @@ void configureRemoteRoutes() {
 
   for (const bool info : {false, true}) {
     const char* path = info ? "/api/station-info" : "/api/identify";
-    server.on(path, HTTP_POST, [info] {
+    server.on(path, HTTP_POST, [] {
+      const bool info = server.uri() == "/api/station-info";
+#ifndef LH_NATIVE_IDF
       if (!authenticated(true) || !sameOriginJson()) return;
+#endif
       StaticJsonDocument<192> doc;
       if (!readBody(doc)) return;
       if (doc.size() != 2 || !doc["id"].is<unsigned>() || !doc["mac"].is<const char*>() ||
@@ -167,8 +172,11 @@ void configureRemoteRoutes() {
       doc["job"] = identifyJob;
       sendJson(202, doc);
     });
-    server.on(path, HTTP_GET, [info] {
+    server.on(path, HTTP_GET, [] {
+      const bool info = server.uri() == "/api/station-info";
+#ifndef LH_NATIVE_IDF
       if (!authenticated(true)) return;
+#endif
       StaticJsonDocument<768> doc;
       {
         Lock lock;

@@ -10,65 +10,79 @@ struct StationInfo {
 
 StationInfo stationInfo{};
 
-static NimBLEAttValue readStationAttribute(NimBLERemoteService* service, const NimBLEUUID& uuid) {
-  auto* characteristic = service ? service->getCharacteristic(uuid) : nullptr;
-  if (!characteristic || !characteristic->canRead()) return {};
-  time_t completed = -2;
-  auto value = characteristic->readValue(&completed);
-  return completed == -2 ? NimBLEAttValue{} : value;
-}
+static_assert(sizeof(StationInfo) == 236 && offsetof(StationInfo, model) == 224 &&
+              offsetof(StationInfo, v1) == 235, "Rust GATT layout");
 
-static void stationText(char* output, size_t capacity, const NimBLEAttValue& value) {
-  size_t length = 0;
-  for (size_t i = 0; i < value.size() && length + 1 < capacity; ++i) {
-    const uint8_t byte = value[i];
-    if (!byte) break;
-    if (byte == '\r') continue;
-    output[length++] = byte == '\n' || (byte >= 32 && byte <= 126) ? byte : '?';
-  }
-  output[length] = 0;
-}
+#include "rs_gatt_host.h"
 
-static bool stationNumber(const NimBLEAttValue& value, uint32_t& number) {
-  if (!value.size() || value.size() > 4) return false;
-  number = 0;
-  // Preserve the existing big-endian decoding for binary values.
-  for (size_t i = 0; i < value.size(); ++i) number = (number << 8) | value[i];
-  return true;
-}
+struct StationReader {
+  GattJob* job;
+  const char* mac;
+  const uint8_t* bytes;
+  int32_t error;
+  uint16_t serviceId;
+  uint8_t addressType, caps;
+  bool selected;
+};
+extern "C" bool lh_reader_connect(void*, uint32_t, uint8_t);
+extern "C" uint8_t lh_reader_select(void*, uint16_t);
+extern "C" bool lh_reader_send(void*, const uint8_t*, size_t, bool);
+extern "C" int32_t lh_reader_read(void*, uint16_t, const uint8_t**);
+extern "C" int32_t lh_gatt_read(void*, bool, StationInfo*, bool (*)(void*, uint32_t, uint8_t),
+                                int32_t (*)(void*, uint16_t, const uint8_t**));
 
-static void readStationSerial(NimBLERemoteService* device) {
-  const auto value = readStationAttribute(device, NimBLEUUID(uint16_t(0x2a25)));
-  size_t length = value.size();
-  while (length && value[length - 1] == 0) --length;
-  bool text = length && length < sizeof stationInfo.serialText;
-  for (size_t i = 0; text && i < length; ++i) text = value[i] >= 32 && value[i] <= 126;
-  if (text) {
-    memcpy(stationInfo.serialText, value.data(), length);
-  } else {
-    stationInfo.hasSerial = stationNumber(value, stationInfo.serial);
-  }
-}
+extern "C" int32_t lh_gatt_write(void*, uint32_t, uint8_t, bool,
+    bool (*)(void*, uint32_t, uint8_t), uint8_t (*)(void*, uint16_t),
+    bool (*)(void*, const uint8_t*, size_t, bool), void (*)(void*, uint32_t),
+    int32_t (*)(void*, uint16_t, const uint8_t**));
 
-static bool readStationInfo(NimBLEClient* client, NimBLERemoteService* control, bool v1) {
-  stationInfo = {};
-  if (!control && !v1) return false;
-  stationInfo.v1 = v1;
-  uint32_t channel;
-  if (stationNumber(readStationAttribute(control, NimBLEUUID("00001524-1212-efde-1523-785feabcd124")), channel) &&
-      channel >= 1 && channel <= 16) stationInfo.channel = channel;
-  stationText(stationInfo.name, sizeof stationInfo.name,
-              readStationAttribute(client->getService(NimBLEUUID(uint16_t(0x1800))), NimBLEUUID(uint16_t(0x2a00))));
-  auto* device = client->getService(NimBLEUUID(uint16_t(0x180a)));
-  if (device) {
-    stationText(stationInfo.firmware, sizeof stationInfo.firmware, readStationAttribute(device, NimBLEUUID(uint16_t(0x2a26))));
-    stationText(stationInfo.manufacturer, sizeof stationInfo.manufacturer, readStationAttribute(device, NimBLEUUID(uint16_t(0x2a29))));
-    stationText(stationInfo.hardware, sizeof stationInfo.hardware, readStationAttribute(device, NimBLEUUID(uint16_t(0x2a27))));
-    stationInfo.hasModel = stationNumber(readStationAttribute(device, NimBLEUUID(uint16_t(0x2a24))), stationInfo.model);
-    readStationSerial(device);
-  }
-  return true;
+static int discoverAttribute(GattJob& j, uint16_t id, bool isService) {
+  using namespace gattHost;
+  const uint16_t conn = radioLink::handle.load();
+  const bool custom = id == 0x1523 || id == 0x1524 || id == 0x1525 || id == 0x8421;
+  ble_uuid128_t lighthouse = BLE_UUID128_INIT(0x24,0xd1,0xbc,0xea,0x5f,0x78,0x23,0x15,
+                                             0xde,0xef,0x12,0x12,0x23,0x15,0,0);
+  lighthouse.value[12] = uint8_t(id);
+  lighthouse.value[13] = uint8_t(id >> 8);
+  ble_uuid16_t standard = BLE_UUID16_INIT(id);
+  const auto* uuid = custom ? &lighthouse.u : &standard.u;
+  if (isService) return finish(j, ble_gattc_disc_svc_by_uuid(conn,uuid,service,begin(j)));
+  return finish(j, ble_gattc_disc_chrs_by_uuid(conn,j.start,j.end,uuid,characteristic,begin(j)));
 }
+extern "C" int lh_att_service(GattJob* j, uint16_t id) {
+  if (!id) { j->start=1; j->end=0xffff; return 0; }
+  j->start=j->end=0;
+  const int rc=discoverAttribute(*j,id,true);
+  return rc || j->start ? rc : BLE_HS_ENOENT;
+}
+extern "C" int lh_att_field(GattJob* j, uint16_t id, uint8_t* caps) {
+  j->handle=0;
+  const int rc=discoverAttribute(*j,id,false);
+  if (rc || !j->handle) return rc ? rc : BLE_HS_ENOENT;
+  const auto props=j->properties;
+  *caps=(props & BLE_GATT_CHR_PROP_READ ? 1 : 0) | (props & BLE_GATT_CHR_PROP_WRITE ? 2 : 0) |
+        (props & BLE_GATT_CHR_PROP_WRITE_NO_RSP ? 4 : 0);
+  return 0;
+}
+extern "C" int lh_att_send(GattJob* j, const uint8_t* bytes, size_t length, bool response) {
+  using namespace gattHost;
+  const auto conn=radioLink::handle.load();
+  if (!response) return ble_gattc_write_no_rsp_flat(conn,j->handle,bytes,length);
+  return finish(*j,ble_gattc_write_flat(conn,j->handle,bytes,length,written,begin(*j)));
+}
+extern "C" int lh_att_read(GattJob* j, bool single, uint16_t* len) {
+  using namespace gattHost;
+  const auto conn=radioLink::handle.load();
+  j->single=single;
+  j->length=0;
+  const int rc=finish(*j,single ? ble_gattc_read(conn,j->handle,value,begin(*j)) :
+                                 ble_gattc_read_long(conn,j->handle,0,value,begin(*j)));
+  if (!rc) *len=j->length;
+  return rc;
+}
+extern "C" uint32_t lh_gap_now() { return millis(); }
+extern "C" void lh_gap_delay(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : 1); }
+static void waitAttribute(void*, uint32_t ms) { lh_gap_delay(ms); }
 
 static void writeStationInfo(JsonObject out) {
   out["type"] = stationInfo.v1 ? "Lighthouse V1" : "Lighthouse V2";

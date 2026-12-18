@@ -13,15 +13,16 @@ void writeButtonBindings(JsonArray records, const ButtonBinding* bindings) {
   }
 }
 
+extern "C" bool lh_settings(void*,bool (*)(void*,const uint8_t*,size_t),const StationConfig*,
+                             uint32_t,const char*,const char*,const ButtonBinding*,bool);
+extern "C" uint8_t lh_import_names(const char*,const char*);
+extern "C" uint8_t lh_import_station(const StationConfig*,const char*,const char*,const char*,uint32_t*);
+
 template<class Writer> bool streamBridgeSettings(Writer& writer, const StationConfig* stations,
     uint32_t counter, const char* owner, const char* device, const ButtonBinding* buttons, bool storage) {
-  StaticJsonDocument<JSON_OBJECT_SIZE(4)+JSON_ARRAY_SIZE(2)+2*JSON_OBJECT_SIZE(2)> header;
-  if (storage) header["next_id"]=counter;
-  else header["version"]=1;
-  header["room_name"]=owner;
-  header["device_name"]=device;
-  writeButtonBindings(header.createNestedArray("buttons"),buttons);
-  return !header.overflowed() && streamStationRecord(writer,header,stations,storage);
+  return lh_settings(&writer,[](void* p,const uint8_t* data,size_t n) {
+    return static_cast<Writer*>(p)->write(data,n)==n;
+  },stations,counter,owner,device,buttons,storage) && writer.flush();
 }
 
 bool saveBridgeSettings(const StationConfig* stations, uint32_t counter, const char* owner,
@@ -33,7 +34,7 @@ bool saveBridgeSettings(const StationConfig* stations, uint32_t counter, const c
 }
 
 bool loadBundledSettings() {
-  const String saved=prefs.getString("stations","");
+  String saved=prefs.getString("stations","");
   if (!saved.length()) return false;
   StaticJsonDocument<128> filter;
   filter["device_name"]=true;
@@ -44,7 +45,7 @@ bool loadBundledSettings() {
   ButtonBinding restored[2];
   const char* owner=doc["room_name"];
   const char* device=doc["device_name"];
-  if (!owner || !device || (*owner && !validRoomName(owner)) || (*device && !validDeviceName(device))) return false;
+  if (!lh_bundle_names(owner,device)) return false;
   // A raw flash move to another board cannot enable unsupported pins.
   if (parseButtons(doc["buttons"],restored))
     for (unsigned i=0;i<2;++i) gpioButtons[i]=restored[i];
@@ -59,7 +60,9 @@ bool backupString(JsonVariantConst field) {
 
 void configureBackupRoutes() {
   server.on("/api/configuration-backup",HTTP_GET,[]{
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true)) return;
+#endif
     if (!servicesStarted || restartPending || otaPrepared || portalRequested) { fail(409,"BLE_BUSY"); return; }
     auto render=[&](auto& writer) {
       return streamBridgeSettings(writer,configs,0,roomName.c_str(),customDeviceName.c_str(),gpioButtons,false);
@@ -72,7 +75,9 @@ void configureBackupRoutes() {
     if (!render(writer)) server.client().stop();
   });
   server.on("/api/configuration-backup",HTTP_POST,[]{
+#ifndef LH_NATIVE_IDF
     if (!authenticated(true) || !sameOriginJson()) return;
+#endif
     if (!servicesStarted || blePaused || restartPending || otaPrepared || portalRequested) { fail(409,"BLE_BUSY"); return; }
     StationConfig next[kStations];
     uint32_t counter=nextHueId;
@@ -84,13 +89,13 @@ void configureBackupRoutes() {
       if (body.length()>8192) { fail(413,"REQUEST_TOO_LARGE"); return; }
       DynamicJsonDocument doc(kConfigRequestCapacity+JSON_OBJECT_SIZE(6)+JSON_ARRAY_SIZE(2)+2*JSON_OBJECT_SIZE(2));
       if (!doc.capacity()) { fail(503,"OUT_OF_MEMORY"); return; }
-      if (deserializeJson(doc,body.begin()) || !doc.is<JsonObject>() || doc.size()!=6 ||
+      if (deserializeJson(doc,body.begin(),body.length()) || !doc.is<JsonObject>() || doc.size()!=6 ||
           !doc["version"].is<unsigned>() || doc["version"]!=1 || !doc["confirm"].is<bool>() || !doc.containsKey("buttons") ||
           !backupString(doc["room_name"]) || !backupString(doc["device_name"])) { fail(400,"BACKUP_INVALID"); return; }
       const char* owner=doc["room_name"];
       const char* device=doc["device_name"];
-      if (*owner && !validRoomName(owner)) { fail(400,"ROOM_NAME_INVALID"); return; }
-      if (*device && !validDeviceName(device)) { fail(400,"DEVICE_NAME_INVALID"); return; }
+      const auto nameError=lh_import_names(owner,device);
+      if (nameError) { fail(400,nameError==1 ? "ROOM_NAME_INVALID" : "DEVICE_NAME_INVALID"); return; }
       if (!doc["buttons"].isNull() && !parseButtons(doc["buttons"],buttons)) {
         fail(400,"BUTTON_CONFIG_INVALID"); return;
       }
@@ -100,19 +105,12 @@ void configureBackupRoutes() {
         if (!item.is<JsonObject>() || !backupString(item["name"]) || !backupString(item["mac"]) ||
             (item.containsKey("bsid") && !backupString(item["bsid"]))) { fail(400,"BACKUP_INVALID"); return; }
         item.remove("id"); // Local IDs and Matter identities belong to the target.
-        char mac[18]{};
-        const char* rawMac=item["mac"];
-        if (*rawMac && !normalizeMac(rawMac,mac)) { fail(400,"CONFIG_MAC"); return; }
-        uint32_t bsid=0;
-        const char* rawBsid=item["bsid"]|"";
-        if (*rawBsid && !parseBsid(rawBsid,bsid)) { fail(400,"CONFIG_BSID"); return; }
+        uint32_t id=0;
+        const auto stationError=lh_import_station(configs,item["mac"].as<const char*>(),
+                                                  item["bsid"]|"",item["name"].as<const char*>(),&id);
+        if (stationError) { fail(400,stationError==1 ? "CONFIG_MAC" : "CONFIG_BSID"); return; }
         if (!item.containsKey("bsid")) item["bsid"]="";
-        for (const auto& current : configs) {
-          if (!current.id || strcmp(current.mac,mac) || current.bsid!=bsid ||
-              (!*mac && strcmp(current.name,item["name"]))) continue;
-          item["id"]=current.id;
-          break;
-        }
+        if (id) item["id"]=id;
       }
       if (doc.overflowed()) { fail(503,"OUT_OF_MEMORY"); return; }
       if (!parseStationList(list,next,configs,counter,false,false,error)) { fail(400,error.c_str()); return; }

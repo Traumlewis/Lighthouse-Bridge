@@ -2,11 +2,11 @@
 
 | Component | Pin | Source |
 | --- | --- | --- |
-| Arduino ESP32 | 3.3.12 | [Espressif](https://github.com/espressif/arduino-esp32/tree/3.3.12) |
+| ESP-IDF with NimBLE | 5.5.5 | [Espressif](https://github.com/espressif/esp-idf/tree/b774170ff46c393eeb5e495ea37936038d3f4f4f) |
+| Arduino ESP32 (comparison) | 3.3.12 | [Espressif](https://github.com/espressif/arduino-esp32/tree/3.3.12) |
 | rs-matter | `43f61585a439f1a1e90924b696a6280850ef0145` | [project repository](https://github.com/project-chip/rs-matter) |
-| NimBLE-Arduino | 2.5.2 | [h2zero](https://github.com/h2zero/NimBLE-Arduino) |
-| WiFiManager | 2.0.17 | [tzapu](https://github.com/tzapu/WiFiManager) |
-| ArduinoJson | 6.21.5 | [bblanchon](https://github.com/bblanchon/ArduinoJson) |
+| NimBLE-Arduino (comparison) | 2.5.2 | [h2zero](https://github.com/h2zero/NimBLE-Arduino) |
+| ArduinoJson (host tests) | 6.21.5 | [bblanchon](https://github.com/bblanchon/ArduinoJson) |
 | ESP Web Tools | 10.4.0 | [ESPHome](https://github.com/esphome/esp-web-tools) |
 
 License and notice files are included in the firmware ZIP. Exact Rust

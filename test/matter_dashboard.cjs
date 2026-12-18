@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const root=path.resolve(__dirname,'..');
 const bridgeName='Lighthouse-Bridge';
 const version=JSON.parse(fs.readFileSync(path.join(root,'_site/manifest.json'),'utf8')).version;
-const generatedPath='.pio/rs-matter-sketch/RsMatter/web_ui_gzip.h';
+const generatedPath='.pio/idf-esp32/generated/web_ui_gzip.h';
 const generated=fs.readFileSync(path.join(root,generatedPath),'utf8');
 const compressed=Buffer.from(generated.split('{')[1].split('}')[0].split(',').map(Number));
 const html=zlib.gunzipSync(compressed).toString();

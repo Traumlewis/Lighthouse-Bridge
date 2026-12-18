@@ -25,6 +25,23 @@ inline int matterBindingIndex(const MatterRegistry& registry, uint32_t hueId, co
 inline bool sameMatterStation(const StationConfig& a, const StationConfig& b) {
   return a.id && b.id && a.mac[0] && b.mac[0] && a.hueId == b.hueId && !std::strcmp(a.mac,b.mac);
 }
+#ifdef LH_NATIVE_IDF
+static_assert(sizeof(MatterBinding)==24 && offsetof(MatterBinding,endpoint)==22 &&
+              sizeof(MatterRegistry)==776 && offsetof(MatterRegistry,entries)==8,
+              "Rust endpoint registry layout");
+extern "C" bool lh_seed_registry(const StationConfig*,MatterRegistry*);
+extern "C" bool lh_plan_registry(const StationConfig*,const StationConfig*,const MatterRegistry*,MatterRegistry*);
+extern "C" bool lh_check_binding(const MatterRegistry*,uint32_t,const char*,uint32_t);
+inline bool seedMatterRegistry(const StationConfig* current,MatterRegistry& out,std::string& error){
+  if(lh_seed_registry(current,&out))return true;
+  error="MATTER_IDS_EXHAUSTED";return false;
+}
+inline bool planMatterRegistry(const StationConfig* current,const StationConfig* next,
+                               const MatterRegistry& saved,MatterRegistry& out,std::string& error){
+  if(lh_plan_registry(current,next,&saved,&out))return true;
+  error="MATTER_IDS_EXHAUSTED";return false;
+}
+#else
 inline bool appendMatterBinding(MatterRegistry& out, const StationConfig& config, uint16_t endpoint,
                                std::string& error) {
   if (out.count >= kMatterBindingCapacity || !endpoint || endpoint == kMatterAggregatorEndpoint) {
@@ -75,6 +92,7 @@ inline bool planMatterRegistry(const StationConfig* current, const StationConfig
   }
   return true;
 }
+#endif
 inline void writeMatterRegistry(JsonObject root, const MatterRegistry& registry) {
   root["version"] = 1; root["next_endpoint"] = registry.nextEndpoint;
   auto entries = root.createNestedArray("bindings");
@@ -98,6 +116,12 @@ inline bool parseMatterRegistry(JsonVariantConst root, MatterRegistry& out, std:
     const uint32_t hueId = object["hue_id"], endpoint = object["endpoint"];
     const char* mac = object["mac"];
     char normalized[18]{};
+#ifdef LH_NATIVE_IDF
+    if (!normalizeMac(mac,normalized) || !normalized[0] || object["mac"].as<JsonString>().size()!=17 ||
+        std::strcmp(mac,normalized) || !lh_check_binding(&out,hueId,normalized,endpoint)) {
+      error = "MATTER_REGISTRY_INVALID"; return false;
+    }
+#else
     if (!hueId || hueId == kRetiredGroupId || hueId > kMaxStationId || !normalizeMac(mac,normalized) ||
         !normalized[0] || std::strcmp(mac,normalized) || !endpoint || endpoint == kMatterAggregatorEndpoint ||
         endpoint >= out.nextEndpoint || endpoint > kMatterEndpointLimit) {
@@ -109,6 +133,7 @@ inline bool parseMatterRegistry(JsonVariantConst root, MatterRegistry& out, std:
         error = "MATTER_REGISTRY_INVALID"; return false;
       }
     }
+#endif
     auto& entry = out.entries[out.count++];
     entry.hueId = hueId; entry.endpoint = endpoint; std::strcpy(entry.mac,mac);
   }

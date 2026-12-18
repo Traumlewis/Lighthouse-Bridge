@@ -2,7 +2,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-const html = fs.readFileSync('.pio/rs-matter-sketch/RsMatter/matter-ui.html','utf8');
+const html = fs.readFileSync('.pio/idf-esp32/generated/matter-ui.html','utf8');
 const version = html.match(/>LH-Bridge ([0-9.]+)<\/button>/)[1];
 const index = {id:1,name:'Index',mac:'02:00:00:00:00:01',off_state:'standby',
   configured:true,reachable:true,observed:'on',observed_raw:11};

@@ -446,11 +446,19 @@ assignments. A malformed list is rejected as a whole (`CONFIG_LIMIT`, `CONFIG_ID
 
 ## POST /api/wifi
 
-Body `{}`, response `202 {"accepted":true,"setup_ssid":"Lighthouse-Setup-XXXXXX"}`.
+Body `{}`, response `202 {"accepted":true,"setup_ssid":"Lighthouse-Bridge-Setup-XXXXXX"}`.
 Opens protected Wi-Fi setup and pauses BLE/normal administration HTTP.
 Returns `409` during commands, discovery or maintenance. A background read is
 allowed to finish before the portal starts. Reboots after completion or a three-minute
-timeout. The key and assignments stay unchanged; USB information remains available.
+timeout. The key and assignments stay unchanged. USB information remains available.
+
+In the 0.1.102 trial setup runs separately from dashboard routes at
+`http://192.168.4.1/`. The Home Wi-Fi form at `/wifi` accepts a detected
+or manually entered SSID. It posts the SSID, password and setup token
+to `/wifisave`. The bridge tries the new connection in RAM for up to
+20 seconds before offering another attempt. A successful connection
+is saved before reboot. The Local Mode confirmation at `/local` uses
+the same boot-specific token without changing the saved router details.
 
 ## POST /api/device — web session only
 
